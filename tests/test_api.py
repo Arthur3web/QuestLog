@@ -34,6 +34,22 @@ def upload(client, task_id, filename, data):
     )
 
 
+def test_api_does_not_allow_cross_origin_requests(client):
+    origin = "https://example.com"
+    response = client.get("/api/health", headers={"Origin": origin})
+    assert "Access-Control-Allow-Origin" not in response.headers
+
+    preflight = client.options(
+        "/api/tasks",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert "Access-Control-Allow-Origin" not in preflight.headers
+
+
 # ------------------------------------------------------------
 # Создание задачи
 # ------------------------------------------------------------

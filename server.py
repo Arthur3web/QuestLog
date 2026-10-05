@@ -27,7 +27,6 @@ import zipfile
 import mimetypes
 import datetime
 from flask import Flask, request, jsonify, send_from_directory, send_file, g, abort
-from flask_cors import CORS
 
 # ============================================================
 # Paths & config
@@ -154,7 +153,6 @@ os.makedirs(ATTACH_DIR, exist_ok=True)
 os.makedirs(DOC_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=None)
-CORS(app)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 
 DEFAULT_COLUMNS = ["Бэклог", "Todo", "In Progress", "Done", "Cancelled"]
