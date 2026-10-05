@@ -7,9 +7,12 @@
 // ==========================================================
 
 import { byId } from "./dom.js";
+import { showToast } from "./toast.js";
 
 const modalStack = [];
 const onCloseCallbacks = new Map(); // overlay id -> callback
+const beforeCloseCallbacks = new Map();
+const pendingCloses = new WeakSet();
 
 export function openOverlay(id, onClose) {
   const ov = byId(id);
@@ -21,16 +24,51 @@ export function openOverlay(id, onClose) {
   return ov;
 }
 
-export function closeOverlay(ov) {
-  if (!ov) return;
+export function setOverlayBeforeClose(id, callback) {
+  if (callback) beforeCloseCallbacks.set(id, callback);
+  else beforeCloseCallbacks.delete(id);
+}
+
+function finishClose(ov) {
   const idx = modalStack.lastIndexOf(ov);
   if (idx !== -1) modalStack.splice(idx, 1);
   ov.classList.add("hidden");
+  beforeCloseCallbacks.delete(ov.id);
   const cb = onCloseCallbacks.get(ov.id);
   if (cb) {
     onCloseCallbacks.delete(ov.id);
     cb();
   }
+}
+
+export function closeOverlay(ov, { skipBeforeClose = false } = {}) {
+  if (!ov) return;
+  const beforeClose = beforeCloseCallbacks.get(ov.id);
+  if (!skipBeforeClose && beforeClose) {
+    if (pendingCloses.has(ov)) return;
+    let result;
+    try {
+      result = beforeClose();
+    } catch (error) {
+      console.error(`[QuestLog] Не удалось проверить закрытие окна ${ov.id}:`, error);
+      showToast("Не удалось проверить несохранённые изменения; окно оставлено открытым");
+      return;
+    }
+    if (result && typeof result.then === "function") {
+      pendingCloses.add(ov);
+      result.then(allowed => {
+        pendingCloses.delete(ov);
+        if (allowed) closeOverlay(ov, { skipBeforeClose: true });
+      }).catch(error => {
+        pendingCloses.delete(ov);
+        console.error(`[QuestLog] Не удалось проверить закрытие окна ${ov.id}:`, error);
+        showToast("Не удалось проверить несохранённые изменения; окно оставлено открытым");
+      });
+      return;
+    }
+    if (result === false) return;
+  }
+  finishClose(ov);
 }
 
 export function closeTopModal() {

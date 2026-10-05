@@ -79,7 +79,7 @@ async function boot() {
 function startApp() {
   boot().catch(e => {
     console.error("[QuestLog] Не удалось запустить приложение:", e);
-    showToast("Не удалось загрузить доску. Подробности — в консоли (F12).");
+    showToast(`Не удалось загрузить доску: ${e.message || "неизвестная ошибка"}`);
   });
 }
 

@@ -79,7 +79,7 @@ async function submitForm() {
     await ctx.reload();
     showToast(isEdit ? "Изменения сохранены" : "Обновление добавлено");
   } catch (e) {
-    showToast("Не удалось сохранить обновление");
+    showToast(e.message || "Не удалось сохранить обновление");
     updateSubmitState();
   }
 }
@@ -116,7 +116,7 @@ function renderRow(update) {
       await ctx.reload();
       showToast("Обновление удалено");
     } catch (e) {
-      showToast("Не удалось удалить обновление");
+      showToast(e.message || "Не удалось удалить обновление");
     }
   });
   return row;

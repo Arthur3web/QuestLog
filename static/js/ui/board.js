@@ -77,8 +77,7 @@ function renderColumn(col) {
     try {
       await API.del(`/api/columns/${col.id}`);
     } catch (e) {
-      // API.del бросает на ответе не 2xx; текст ошибки — JSON в message
-      showToast("Нельзя удалить колонку с задачами");
+      showToast(e.message || "Не удалось удалить колонку");
       return;
     }
     await loadState();
@@ -176,7 +175,7 @@ function attachDropZone(list) {
       const result = await API.post(`/api/tasks/${taskId}/move`, { column_id: columnId, position });
       if (result.recurring_task_id) showToast("Создана следующая повторяющаяся задача");
     } catch (err) {
-      showToast("Не удалось переместить задачу");
+      showToast(err.message || "Не удалось переместить задачу");
       console.error("[QuestLog] move failed:", err);
     }
     await loadState();

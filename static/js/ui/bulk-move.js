@@ -148,6 +148,6 @@ async function executeBulkMove() {
     // уехали на другую доску и должны исчезнуть с текущей.
     await loadState();
   } catch (e) {
-    showToast("Ошибка при переносе задач");
+    showToast(e.message || "Ошибка при переносе задач");
   }
 }

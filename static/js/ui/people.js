@@ -37,7 +37,7 @@ function renderPeopleList() {
       try {
         await API.del(`/api/users/${u.id}`);
       } catch (e) {
-        showToast("Не удалось удалить участника");
+        showToast(e.message || "Не удалось удалить участника");
         return;
       }
       await loadState();
@@ -82,4 +82,3 @@ export function bindPeople() {
     if (onlyMine) renderBoard();
   });
 }
-

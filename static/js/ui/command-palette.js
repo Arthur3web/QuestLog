@@ -193,13 +193,13 @@ function updateHint() {
 // ------------------------------------------------------------
 // Выполнение
 // ------------------------------------------------------------
-function runCommand(command) {
+async function runCommand(command) {
   closePalette();
   if (!command) return;
   try {
-    command.run();
+    await command.run();
   } catch (e) {
-    showToast("Не удалось выполнить команду");
+    showToast(e.message || "Не удалось выполнить команду");
   }
 }
 

@@ -18,12 +18,16 @@ import {
   currentBoardId,
   setOpenTask, clearOpenTask,
 } from "../domain/store.js";
-import { openOverlay, closeOverlay, confirmDialog } from "../core/modal.js";
+import {
+  openOverlay,
+  closeOverlay,
+  confirmDialog,
+  setOverlayBeforeClose,
+} from "../core/modal.js";
 import { bindFileLightbox, openFileLightbox, previewKind } from "../core/file-preview.js";
 import { showToast } from "../core/toast.js";
 import { loadState } from "../domain/state-loader.js";
 
-let taskSaved = false;
 // Режим «создание задачи»: задача ещё НЕ записана в БД и будет создана
 // одним POST-запросом по кнопке «Создать». В этом режиме скрыты секции
 // подзадач/вложений/комментариев (им нечего показывать), кнопка «Удалить»
@@ -38,9 +42,15 @@ let taskTemplates = [];
 // Модалка задачи
 // ------------------------------------------------------------
 export async function openTaskModal(taskId, { selectTitle = false } = {}) {
+  if (!(await mayDiscardTaskModal())) return;
+  let task;
+  try {
+    task = await API.get(`/api/tasks/${taskId}`);
+  } catch (error) {
+    showToast(`Не удалось открыть задачу: ${error.message}`);
+    return;
+  }
   creatingNew = false;
-  taskSaved = true;
-  const task = await API.get(`/api/tasks/${taskId}`);
 
   const titleInput = byId("tm-title");
   titleInput.value = task.title;
@@ -100,6 +110,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   byId("tm-delete").style.visibility = "";
   byId("tm-cancel-btn").textContent = "Закрыть";
 
+  setTaskModalCloseGuard();
   const ov = openOverlay("task-modal", async () => {
     clearTimerTicker();
     clearOpenTask();
@@ -143,8 +154,8 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
 // в названии); «Отмена»/Escape просто закрывают окно.
 // ------------------------------------------------------------
 export async function openNewTaskModal({ dueDate = "" } = {}) {
+  if (!(await mayDiscardTaskModal())) return;
   creatingNew = true;
-  taskSaved = false; // таймер-тикер уже не нужен, но флаг держит консистентность
   if (!currentUserId && state.users.length) setCurrentUserId(state.users[0].id);
   const col = state.columns.find(c => !c.is_done_state) || state.columns[0];
   createDefaults = { column_id: col ? String(col.id) : "", dueDate };
@@ -199,6 +210,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   byId("tm-cancel-btn").textContent = "Отмена";
 
   // Открытие/закрытие ничего не пишет и не удаляет.
+  setTaskModalCloseGuard();
   openOverlay("task-modal", () => {
     clearTimerTicker();
     clearOpenTask();
@@ -211,6 +223,35 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   requestAnimationFrame(() => {
     autoGrowDescription();
     titleInput.focus();
+  });
+}
+
+async function mayDiscardTaskModal() {
+  const modal = byId("task-modal");
+  if (modal.classList.contains("hidden") || !isTaskFormDirty()) return true;
+  return confirmDialog(
+    creatingNew
+      ? "Отменить создание задачи? Несохранённые данные будут потеряны."
+      : "Отменить изменения задачи?",
+    {
+      title: "Несохранённые изменения",
+      okLabel: "Отменить изменения",
+    }
+  );
+}
+
+function setTaskModalCloseGuard() {
+  setOverlayBeforeClose("task-modal", async () => {
+    if (!isTaskFormDirty()) return true;
+    return confirmDialog(
+      creatingNew
+        ? "Отменить создание задачи? Несохранённые данные будут потеряны."
+        : "Отменить изменения задачи?",
+      {
+        title: "Несохранённые изменения",
+        okLabel: "Отменить изменения",
+      }
+    );
   });
 }
 
@@ -750,7 +791,7 @@ function renderComments(comments) {
         stopEdit();
         body.textContent = text;
       } catch (e) {
-        showToast("Не удалось сохранить комментарий");
+        showToast(e.message || "Не удалось сохранить комментарий");
         console.error("[QuestLog] Сохранение комментария не удалось:", e);
       }
     };
@@ -959,20 +1000,26 @@ export async function saveOpenTaskFromModal() {
         subtasks: createSubtasks,
       });
     } catch (e) {
-      showToast("Не удалось создать задачу. Подробности — в консоли (F12).");
+      showToast(`Не удалось создать задачу: ${e.message}`);
       console.error("[QuestLog] Создание задачи не удалось:", e);
       return;
     }
     creatingNew = false;
     createDefaults = null;
     createSubtasks = [];
-    await loadState();
-    closeOverlay(byId("task-modal"));
+    closeOverlay(byId("task-modal"), { skipBeforeClose: true });
+    try {
+      await loadState();
+    } catch (error) {
+      showToast(`Задача создана, но доска не обновилась: ${error.message}`);
+    }
     return;
   }
   if (!openTaskId || !isTaskFormDirty()) return;
   const form = currentTaskFormValues();
+  const previousColumnId = openTaskSnapshot.column_id;
   let recurringTaskCreated = false;
+  let fieldsSaved = false;
   try {
     await API.put(`/api/tasks/${openTaskId}`, {
       title: form.title,
@@ -983,24 +1030,31 @@ export async function saveOpenTaskFromModal() {
       recurrence: form.recurrence,
       tags: form.tags.split(",").map(s => s.trim()).filter(Boolean),
     });
-    if (form.column_id !== openTaskSnapshot.column_id) {
+    fieldsSaved = true;
+    setOpenTask(openTaskId, { ...form, column_id: previousColumnId });
+    if (form.column_id !== previousColumnId) {
       const result = await API.post(`/api/tasks/${openTaskId}/move`, {
         column_id: Number(form.column_id),
         position: 9999,
       });
       recurringTaskCreated = !!result.recurring_task_id;
+      setOpenTask(openTaskId, form);
     }
   } catch (e) {
-    // Раньше taskSaved выставлялся до запроса: при сетевой ошибке закрытие
-    // модалки могло удалить несохранённую новую задачу.
-    showToast("Не удалось сохранить задачу. Подробности — в консоли (F12).");
+    showToast(fieldsSaved
+      ? `Изменения сохранены, но перенос не выполнен: ${e.message}`
+      : `Не удалось сохранить задачу: ${e.message}`);
     console.error("[QuestLog] Сохранение задачи не удалось:", e);
+    updateSaveButtonState();
     return;
   }
-  taskSaved = true;
   if (recurringTaskCreated) showToast("Создана следующая повторяющаяся задача");
-  await loadState();
-  closeOverlay(byId("task-modal"));
+  closeOverlay(byId("task-modal"), { skipBeforeClose: true });
+  try {
+    await loadState();
+  } catch (error) {
+    showToast(`Изменения сохранены, но доска не обновилась: ${error.message}`);
+  }
 }
 
 export async function deleteOpenTask() {
@@ -1011,10 +1065,19 @@ export async function deleteOpenTask() {
     { title: "Удалить задачу" }
   );
   if (!ok) return;
-  await API.del(`/api/tasks/${openTaskId}`);
-  closeOverlay(byId("task-modal"));
+  try {
+    await API.del(`/api/tasks/${openTaskId}`);
+  } catch (error) {
+    showToast(`Не удалось удалить задачу: ${error.message}`);
+    return;
+  }
+  closeOverlay(byId("task-modal"), { skipBeforeClose: true });
   clearOpenTask();
-  await loadState();
+  try {
+    await loadState();
+  } catch (error) {
+    showToast(`Задача удалена, но доска не обновилась: ${error.message}`);
+  }
 }
 // ------------------------------------------------------------
 // Привязка событий формы задачи (один раз на старте)

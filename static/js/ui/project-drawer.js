@@ -171,7 +171,7 @@ async function saveDescription() {
     updateDescSaveState();
     flashSavedHint("Сохранено");
   } catch (e) {
-    showToast("Не удалось сохранить описание");
+    showToast(e.message || "Не удалось сохранить описание");
     btn.disabled = false;
   }
 }
@@ -190,7 +190,7 @@ async function applyAccess(isPublic, chosenRadio) {
   } catch (e) {
     // Переключатель вернулся не туда — возвращаем как было.
     radios.forEach(r => { r.checked = r === chosenRadio; });
-    showToast("Не удалось изменить доступ");
+    showToast(e.message || "Не удалось изменить доступ");
   }
 }
 
