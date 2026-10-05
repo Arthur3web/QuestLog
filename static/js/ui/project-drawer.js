@@ -231,7 +231,7 @@ export function openProjectDrawer(tab) {
   drawer.inert = false;
   drawer.classList.add("open");
   drawer.setAttribute("aria-hidden", "false");
-  byId("board-title").setAttribute("aria-expanded", "true");
+  byId("project-open-btn").setAttribute("aria-expanded", "true");
   if (tab) setTab(tab);
   if (!wasOpen) setTab(activeTab);
   renderProject();
@@ -250,7 +250,7 @@ export function closeProjectDrawer() {
   drawer.classList.remove("open");
   drawer.setAttribute("aria-hidden", "true");
   drawer.inert = true;
-  byId("board-title").setAttribute("aria-expanded", "false");
+  byId("project-open-btn").setAttribute("aria-expanded", "false");
   const overlay = byId("project-overlay");
   overlay.classList.remove("open");
   setTimeout(() => {
@@ -266,19 +266,9 @@ export function closeProjectDrawer() {
 // Привязка событий (один раз на старте)
 // ------------------------------------------------------------
 export function bindProjectDrawer() {
-  // Название доски в шапке открывает панель проекта. Обработчик здесь,
-  // а не в boards.js: так доски не зависят от панели и между модулями
-  // не появляется цикл импортов.
-  const title = byId("board-title");
-  title.addEventListener("click", toggleProjectDrawer);
-  // Название — не настоящая кнопка (это <span> ради устойчивой ширины),
-  // поэтому Enter и пробел обрабатываем вручную.
-  title.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      toggleProjectDrawer();
-    }
-  });
+  // Название обозначает текущую доску; отдельная кнопка явно открывает
+  // информацию о проекте.
+  byId("project-open-btn").addEventListener("click", toggleProjectDrawer);
 
   byId("project-close").addEventListener("click", closeProjectDrawer);
   byId("project-overlay").addEventListener("click", closeProjectDrawer);

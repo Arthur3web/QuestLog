@@ -62,13 +62,14 @@
      <button id="board-switch-btn" class="icon-btn" title="Переключить доску"
              aria-label="Переключить доску" aria-haspopup="listbox" aria-expanded="false"><span data-icon="boards"></span></button>
 
-     <!-- Название доски — кнопка открытия панели проекта (описание,
-          обновления, документы). Не поле ввода: переименовать проект
-          можно в панели, в разделе «Обзор». Ширина ограничена и стабильна,
-          поэтому кнопки вокруг не «бегают» при смене доски. -->
-     <span id="board-title" class="board-title" role="button" tabindex="0"
-           aria-expanded="false" aria-controls="project-drawer"
-           title="Информация о проекте: описание, обновления и документы"></span>
+     <!-- Название только обозначает текущую доску. Информация о проекте
+          открывается отдельной явно подписанной кнопкой рядом. -->
+     <span id="board-title" class="board-title"></span>
+     <button id="project-open-btn" class="icon-btn project-open-btn" type="button"
+             aria-label="Информация о проекте" title="Информация о проекте"
+             aria-haspopup="dialog" aria-expanded="false" aria-controls="project-drawer">
+       <span data-icon="projectInfo" aria-hidden="true"></span>
+     </button>
 
      <button id="new-board-btn" class="icon-btn" title="Новая доска" aria-label="Создать доску">+ доска</button>
      <!-- Перенос — операция над досками, поэтому стоит рядом с ними,
@@ -92,8 +93,14 @@
       <span class="new-task-label">+ Задача</span><span class="new-task-mobile-icon" aria-hidden="true">+</span>
     </button>
   </div>
-  <section id="task-filters-panel" class="task-filters-panel" aria-label="Фильтры задач" hidden>
-    <h3>Представления и фильтры</h3>
+  <div id="task-filters-overlay" class="task-filters-overlay hidden"></div>
+  <section id="task-filters-panel" class="task-filters-panel" aria-label="Фильтры задач"
+           aria-hidden="true" hidden inert>
+    <div class="task-filters-head">
+      <h3>Представления и фильтры</h3>
+      <button id="task-filters-close" class="modal-close task-filters-close" type="button"
+              aria-label="Закрыть фильтры"><span data-icon="close"></span></button>
+    </div>
     <label class="task-filter-field">
       <span>Сохранённое представление</span>
       <select id="saved-view-select" aria-label="Сохранённое представление"></select>
@@ -159,7 +166,10 @@
       <button id="calendar-next-month" class="icon-btn" title="Следующий месяц"><span data-icon="chevronRight"></span></button>
     </div>
     <div id="calendar-grid" class="calendar-grid"></div>
-    <div class="calendar-day-actions"><button id="calendar-add-task" class="btn-secondary">+ Задача на этот день</button></div>
+    <div class="calendar-day-actions">
+      <span id="calendar-selected-summary" class="calendar-selected-summary"></span>
+      <button id="calendar-add-task" class="btn-primary">+ Задача на этот день</button>
+    </div>
     <div class="calendar-day-tasks">
       <div class="calendar-day-head">
         <h4 id="calendar-day-heading">Задачи на день</h4>
@@ -180,7 +190,8 @@
      Отдельная страница, поэтому поверхность доски не меняется —
      открывается поверх, как панель календаря. -->
 <div id="project-overlay" class="project-overlay" hidden></div>
-<aside id="project-drawer" class="project-drawer" aria-hidden="true" inert>
+<aside id="project-drawer" class="project-drawer" role="dialog" aria-modal="true"
+       aria-labelledby="project-drawer-title" aria-hidden="true" inert>
   <div class="project-drawer-header">
     <div class="project-drawer-heading">
       <h3 id="project-drawer-title">Проект</h3>
@@ -331,20 +342,33 @@
         <span data-icon="close"></span>
       </button>
     </div>
-    <div class="footer-right" id="footer-actions">
-      <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
-      <label class="identity-field" title="От чьего имени вы работаете — влияет на «Мои задачи» и автора новых комментариев">
-        Я:
-        <select id="current-user-select"></select>
-      </label>
-      <button id="manage-people-btn" class="icon-btn" title="Участники">Участники</button>
-      <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление">Резервные копии</button>
-      <!-- Тема оформления: список тем задан здесь, а оформление каждой —
-           в style.css (html[data-theme="..."]). Переключение — ui/theme.js. -->
-      <select id="theme-select" class="theme-select" title="Тема оформления">
-        <option value="retro" data-icon-text="theme">Ретро</option>
-        <option value="poster" data-icon-text="themePoster">Плакат</option>
-      </select>
+    <div class="mobile-tools-content">
+      <section class="mobile-tools-group" aria-labelledby="mobile-settings-heading">
+        <h3 id="mobile-settings-heading" class="mobile-tools-group-title">Настройки</h3>
+        <div class="mobile-setting-grid">
+          <label class="mobile-setting-field identity-field">
+            <span class="setting-label-desktop">Я:</span>
+            <span class="setting-label-mobile">Работаю как</span>
+            <select id="current-user-select" aria-label="Текущий пользователь"></select>
+          </label>
+          <label class="mobile-setting-field theme-field">
+            <span class="setting-label-desktop">Тема:</span>
+            <span class="setting-label-mobile">Тема оформления</span>
+            <select id="theme-select" class="theme-select" aria-label="Тема оформления">
+              <option value="retro" data-icon-text="theme">Ретро</option>
+              <option value="poster" data-icon-text="themePoster">Плакат</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <section class="mobile-tools-group" aria-labelledby="mobile-actions-heading">
+        <h3 id="mobile-actions-heading" class="mobile-tools-group-title">Действия</h3>
+        <div class="footer-right" id="footer-actions">
+          <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
+          <button id="manage-people-btn" class="icon-btn" title="Участники">Участники</button>
+          <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление">Резервные копии</button>
+        </div>
+      </section>
     </div>
   </section>
 </footer>
@@ -386,6 +410,10 @@
       <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть задачу"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
+      <button id="tm-template-toggle" class="tm-template-toggle btn-secondary" type="button"
+              aria-expanded="false" aria-controls="tm-template-section" hidden>
+        Использовать шаблон…
+      </button>
       <section id="tm-template-section" class="tm-template-section" hidden>
         <label class="tm-field">
           <span>Создать из шаблона</span>

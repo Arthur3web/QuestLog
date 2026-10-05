@@ -1,6 +1,6 @@
 import { byId } from "../core/dom.js";
 import { LS_KEYS } from "../core/config.js";
-import { confirmDialog } from "../core/modal.js";
+import { confirmDialog, isModalOpen } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import {
   currentBoardId,
@@ -21,6 +21,9 @@ const DUE_FILTERS = new Set(["overdue", "today", "week", "none"]);
 let onChange = () => {};
 let savedViews = [];
 let selectedViewId = "";
+let filterPanelReturnFocus = null;
+let filterPanelCloseTimer = null;
+const mobileFilterPanel = window.matchMedia("(max-width: 720px)");
 
 function storageKey(boardId) {
   return `${LS_KEYS.taskViews}${boardId}`;
@@ -280,8 +283,42 @@ async function deleteSelectedView() {
 
 function setPanelOpen(open) {
   const panel = byId("task-filters-panel");
-  panel.hidden = !open;
-  byId("task-filters-toggle").setAttribute("aria-expanded", String(open));
+  const toggle = byId("task-filters-toggle");
+  const overlay = byId("task-filters-overlay");
+  const mobile = mobileFilterPanel.matches;
+  clearTimeout(filterPanelCloseTimer);
+  if (open) {
+    filterPanelReturnFocus = document.activeElement;
+    panel.hidden = false;
+    panel.inert = false;
+    panel.setAttribute("aria-hidden", "false");
+    if (mobile) {
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      overlay.classList.remove("hidden");
+      requestAnimationFrame(() => overlay.classList.add("open"));
+      requestAnimationFrame(() => {
+        if (!panel.hidden) byId("saved-view-select").focus();
+      });
+    }
+  } else {
+    panel.inert = true;
+    panel.setAttribute("aria-hidden", "true");
+    panel.removeAttribute("role");
+    panel.removeAttribute("aria-modal");
+    overlay.classList.remove("open");
+    filterPanelCloseTimer = setTimeout(() => {
+      if (panel.getAttribute("aria-hidden") === "true") {
+        panel.hidden = true;
+        overlay.classList.add("hidden");
+      }
+    }, mobile ? 260 : 0);
+    if (filterPanelReturnFocus && filterPanelReturnFocus.isConnected) {
+      filterPanelReturnFocus.focus();
+    }
+    filterPanelReturnFocus = null;
+  }
+  toggle.setAttribute("aria-expanded", String(open));
 }
 
 export function persistTaskFilterSelection() {
@@ -309,6 +346,8 @@ export function bindTaskFilters(render) {
 
   const toggle = byId("task-filters-toggle");
   toggle.addEventListener("click", () => setPanelOpen(byId("task-filters-panel").hidden));
+  byId("task-filters-close").addEventListener("click", () => setPanelOpen(false));
+  byId("task-filters-overlay").addEventListener("click", () => setPanelOpen(false));
   byId("saved-view-select").addEventListener("change", event => {
     const view = savedViews.find(item => item.id === event.target.value);
     if (view) applySavedView(view);
@@ -350,11 +389,40 @@ export function bindTaskFilters(render) {
   document.addEventListener("click", event => {
     if (
       !byId("task-filters-panel").hidden &&
+      !mobileFilterPanel.matches &&
       !event.target.closest("#task-filters-panel") &&
       !event.target.closest("#task-filters-toggle")
     ) setPanelOpen(false);
   });
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !byId("task-filters-panel").hidden) setPanelOpen(false);
+  mobileFilterPanel.addEventListener("change", () => {
+    if (!byId("task-filters-panel").hidden) setPanelOpen(false);
   });
+  document.addEventListener("keydown", event => {
+    const panel = byId("task-filters-panel");
+    if (panel.hidden || isModalOpen()) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setPanelOpen(false);
+      return;
+    }
+    if (!mobileFilterPanel.matches || event.key !== "Tab") return;
+    const focusable = [...panel.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )].filter(element => element.getClientRects().length > 0);
+    if (!focusable.length) {
+      event.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }, true);
 }

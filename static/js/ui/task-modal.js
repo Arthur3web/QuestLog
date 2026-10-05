@@ -96,18 +96,19 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   renderTimeTracking(task);
   renderDependencies(task);
   byId("tm-template-section").hidden = true;
+  byId("tm-template-toggle").hidden = true;
+  byId("tm-template-toggle").setAttribute("aria-expanded", "false");
   byId("tm-save-template").hidden = false;
 
   byId("tm-subtask-input").value = "";
   updateSubtaskAddState();
 
-  // В режиме редактирования все секции и «Удалить» всегда видимы
-  // (в т.ч. «Время», скрытая в форме создания),
-  // а нижняя кнопка снова называется «Закрыть».
+  // В режиме редактирования все секции и действия видимы
+  // (в т.ч. «Время», скрытая в форме создания).
   for (const id of ["tm-dependencies-section", "tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
     byId(id).style.display = "";
   }
-  byId("tm-delete").style.visibility = "";
+  byId("tm-delete").hidden = false;
   byId("tm-cancel-btn").textContent = "Закрыть";
 
   setTaskModalCloseGuard();
@@ -182,7 +183,9 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   assigneeSel.innerHTML = `<option value="">Без исполнителя</option>` +
     state.users.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
   assigneeSel.value = currentUserId || "";
-  byId("tm-template-section").hidden = false;
+  byId("tm-template-section").hidden = true;
+  byId("tm-template-toggle").hidden = true;
+  byId("tm-template-toggle").setAttribute("aria-expanded", "false");
   byId("tm-save-template").hidden = true;
   await loadTaskTemplates();
 
@@ -205,7 +208,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   for (const id of ["tm-dependencies-section", "tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
     byId(id).style.display = "none";
   }
-  byId("tm-delete").style.visibility = "hidden";
+  byId("tm-delete").hidden = true;
 
   byId("tm-cancel-btn").textContent = "Отмена";
 
@@ -285,6 +288,8 @@ async function loadTaskTemplates() {
 
 function renderTaskTemplates() {
   const select = byId("tm-template-select");
+  const toggle = byId("tm-template-toggle");
+  toggle.hidden = !creatingNew || taskTemplates.length === 0;
   select.replaceChildren();
   const placeholder = document.createElement("option");
   placeholder.value = "";
@@ -330,6 +335,8 @@ function applyTaskTemplate() {
   renderTagPresets(template.tags);
   autoGrowDescription();
   updateSaveButtonState();
+  byId("tm-template-section").hidden = true;
+  byId("tm-template-toggle").setAttribute("aria-expanded", "false");
 }
 
 async function deleteSelectedTaskTemplate() {
@@ -1111,6 +1118,13 @@ export function bindTaskModal() {
   byId("tm-delete").addEventListener("click", deleteOpenTask);
   byId("tm-save-template").addEventListener("click", saveOpenTaskAsTemplate);
   byId("tm-template-select").addEventListener("change", updateTaskTemplateControls);
+  byId("tm-template-toggle").addEventListener("click", () => {
+    const section = byId("tm-template-section");
+    const open = section.hidden;
+    section.hidden = !open;
+    byId("tm-template-toggle").setAttribute("aria-expanded", String(open));
+    if (open) byId("tm-template-select").focus();
+  });
   byId("tm-template-apply").addEventListener("click", applyTaskTemplate);
   byId("tm-template-delete").addEventListener("click", deleteSelectedTaskTemplate);
   byId("tm-dependency-add").addEventListener("click", addDependencyFromModal);

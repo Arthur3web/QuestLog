@@ -100,7 +100,8 @@ function buildMonthGrid(tasksByDay) {
     const date = new Date(startDate);
     date.setDate(startDate.getDate() + index);
     const key = toDateKey(date);
-    const cell = document.createElement("div");
+    const cell = document.createElement("button");
+    cell.type = "button";
     cell.className = "calendar-day";
     if (date.getMonth() !== month) cell.classList.add("other-month");
     if (key === todayKey) cell.classList.add("today");
@@ -108,6 +109,14 @@ function buildMonthGrid(tasksByDay) {
     cell.textContent = date.getDate();
 
     const tasks = tasksByDay[key] || [];
+    const taskCount = tasks.length;
+    const taskNoun = taskCount === 1 ? "задача" : taskCount > 1 && taskCount < 5 ? "задачи" : "задач";
+    cell.setAttribute(
+      "aria-label",
+      `${date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}, ${taskCount} ${taskNoun}`,
+    );
+    cell.setAttribute("aria-pressed", String(key === calendarSelectedDate));
+    if (key === todayKey) cell.setAttribute("aria-current", "date");
     const active = tasks.filter((task) => !task.isDone);
     if (active.length && isDueSoon(key, 1)) cell.classList.add("due-soon-day");
     if (active.length && isOverdue(key)) cell.classList.add("overdue-day");
@@ -177,6 +186,12 @@ function computeDayRows(tasksByDay) {
 }
 
 function renderDayList({ rows, dayTasks, carriedOver, isFiltered }) {
+  const taskCount = dayTasks.length;
+  const taskNoun = taskCount === 1 ? "задача" : taskCount > 1 && taskCount < 5 ? "задачи" : "задач";
+  byId("calendar-selected-summary").textContent = taskCount
+    ? `${formatDate(calendarSelectedDate)} · ${taskCount} ${taskNoun}`
+    : `${formatDate(calendarSelectedDate)} · нет задач`;
+  byId("calendar-add-task").textContent = `+ Создать задачу на ${formatDate(calendarSelectedDate)}`;
   const filterLabel = { soon: "Горящие", overdue: "Просроченные", done: "Готовые" }[calendarFilter];
   byId("calendar-day-heading").textContent = filterLabel
     ? `${filterLabel} · ${formatDate(calendarSelectedDate)}`

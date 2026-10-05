@@ -273,8 +273,13 @@ export function bindDatePickers() {
     closePicker();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && activeInput) closePicker();
-  });
+    if (e.key !== "Escape" || !activeInput) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const input = activeInput;
+    closePicker();
+    input.focus();
+  }, true);
   window.addEventListener("resize", closePicker);
   window.addEventListener("scroll", closePicker, true);
 }

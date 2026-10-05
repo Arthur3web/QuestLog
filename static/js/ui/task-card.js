@@ -24,7 +24,8 @@ let contextMenuTaskId = null;
 export function renderCard(task, { draggable = true } = {}) {
   const card = document.createElement("div");
   card.className = "card";
-  card.draggable = draggable;
+  // На сенсорных экранах используем поле «Статус»: нативный drag мешает свайпу доски.
+  card.draggable = draggable && window.matchMedia("(pointer: fine)").matches;
   card.setAttribute("role", "button");
   card.setAttribute("tabindex", "0");
   card.setAttribute("aria-label", `Открыть задачу: ${task.title}`);
@@ -99,12 +100,14 @@ export function renderCard(task, { draggable = true } = {}) {
 
   card.addEventListener("click", () => openTaskModal(task.id));
   card.addEventListener("keydown", event => {
+    if (event.target !== card) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     openTaskModal(task.id);
   });
   // ПКМ по карточке — контекстное меню: менять задачу, не открывая её
   card.addEventListener("contextmenu", (e) => {
+    if (!window.matchMedia("(pointer: fine)").matches) return;
     e.preventDefault();
     openContextMenu(task.id, e.clientX, e.clientY);
   });
