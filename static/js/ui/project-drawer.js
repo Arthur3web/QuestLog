@@ -26,6 +26,7 @@ import { renderProjectDocs, bindProjectDocs } from "./project-docs.js";
 const TABS = ["overview", "updates", "events", "docs"];
 
 let drawerOpen = false;
+let drawerReturnFocus = null;
 let activeTab = "overview";
 let projectData = null; // {project, updates, documents}
 
@@ -221,15 +222,20 @@ function setTab(tab) {
 export function openProjectDrawer(tab) {
   if (!currentBoardId) return;
   const wasOpen = drawerOpen;
+  if (!wasOpen) drawerReturnFocus = document.activeElement;
   drawerOpen = true;
   const overlay = byId("project-overlay");
   overlay.hidden = false;
   requestAnimationFrame(() => overlay.classList.add("open"));
-  byId("project-drawer").classList.add("open");
-  byId("project-drawer").setAttribute("aria-hidden", "false");
+  const drawer = byId("project-drawer");
+  drawer.inert = false;
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  byId("board-title").setAttribute("aria-expanded", "true");
   if (tab) setTab(tab);
   if (!wasOpen) setTab(activeTab);
   renderProject();
+  if (!wasOpen) byId(`project-tab-${activeTab}`).focus();
 }
 
 function toggleProjectDrawer() {
@@ -240,13 +246,20 @@ function toggleProjectDrawer() {
 export function closeProjectDrawer() {
   if (!drawerOpen) return;
   drawerOpen = false;
-  byId("project-drawer").classList.remove("open");
-  byId("project-drawer").setAttribute("aria-hidden", "true");
+  const drawer = byId("project-drawer");
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  drawer.inert = true;
+  byId("board-title").setAttribute("aria-expanded", "false");
   const overlay = byId("project-overlay");
   overlay.classList.remove("open");
   setTimeout(() => {
     if (!drawerOpen) overlay.hidden = true;
   }, 220);
+  if (drawerReturnFocus && drawerReturnFocus.isConnected) {
+    drawerReturnFocus.focus();
+  }
+  drawerReturnFocus = null;
 }
 
 // ------------------------------------------------------------
@@ -300,6 +313,22 @@ export function bindProjectDrawer() {
   });
 
   document.addEventListener("keydown", e => {
+    if (e.key === "Tab" && drawerOpen && !isModalOpen()) {
+      const focusable = [...byId("project-drawer").querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )].filter(element => element.getClientRects().length > 0);
+      if (focusable.length) {
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !byId("project-drawer").contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !byId("project-drawer").contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
     // Esc ловим в фазе захвата: обработчик модалок (core/modal.js) стоит
     // раньше и закрывает верхнее окно синхронно. К моменту, когда до нашего
     // обработчика дойдёт всплытие, стек модалок уже пуст — и панель закрылась

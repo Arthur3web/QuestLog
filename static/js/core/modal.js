@@ -13,14 +13,32 @@ const modalStack = [];
 const onCloseCallbacks = new Map(); // overlay id -> callback
 const beforeCloseCallbacks = new Map();
 const pendingCloses = new WeakSet();
+const focusReturnTargets = new WeakMap();
+
+function focusableElements(ov) {
+  return [...ov.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter(element =>
+    !element.closest("[hidden], [inert], [aria-hidden='true']")
+    && element.getClientRects().length > 0
+  );
+}
 
 export function openOverlay(id, onClose) {
   const ov = byId(id);
   if (!ov) return null;
   if (modalStack.includes(ov)) return ov;
+  focusReturnTargets.set(ov, document.activeElement);
   ov.classList.remove("hidden");
   modalStack.push(ov);
   if (onClose) onCloseCallbacks.set(id, onClose);
+  requestAnimationFrame(() => {
+    if (modalStack[modalStack.length - 1] !== ov) return;
+    const dialog = ov.querySelector('[role="dialog"], [role="alertdialog"]') || ov;
+    const target = focusableElements(ov)[0] || dialog;
+    if (target === dialog && !dialog.hasAttribute("tabindex")) dialog.tabIndex = -1;
+    target.focus();
+  });
   return ov;
 }
 
@@ -39,6 +57,9 @@ function finishClose(ov) {
     onCloseCallbacks.delete(ov.id);
     cb();
   }
+  const returnTarget = focusReturnTargets.get(ov);
+  focusReturnTargets.delete(ov);
+  if (returnTarget && returnTarget.isConnected) returnTarget.focus();
 }
 
 export function closeOverlay(ov, { skipBeforeClose = false } = {}) {
@@ -120,6 +141,25 @@ export function confirmDialog(
 export function bindModalEscape() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && modalStack.length) closeTopModal();
+    if (e.key !== "Tab" || !modalStack.length) return;
+    const top = modalStack[modalStack.length - 1];
+    const focusable = focusableElements(top);
+    if (!focusable.length) {
+      e.preventDefault();
+      const dialog = top.querySelector('[role="dialog"], [role="alertdialog"]') || top;
+      if (!dialog.hasAttribute("tabindex")) dialog.tabIndex = -1;
+      dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !top.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !top.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
   });
 
   // Модалки закрываются ТОЛЬКО явными кнопками (крестик / «Отмена» / «Закрыть»)

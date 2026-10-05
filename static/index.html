@@ -52,7 +52,7 @@
 
 <header class="topbar">
   <div class="topbar-left">
-     <span class="logo-mark" data-icon="logo"></span>
+     <span class="logo-mark" data-icon="logo" aria-hidden="true"></span>
 
      <!-- Переключение между досками — кнопкой СЛЕВА от названия, чтобы
           при смене доски название не сдвигало соседние кнопки: сама
@@ -60,28 +60,37 @@
           Само меню лежит в конце <body>: внутри шапки его перекрывали
           колонки доски. -->
      <button id="board-switch-btn" class="icon-btn" title="Переключить доску"
-             aria-haspopup="listbox" aria-expanded="false"><span data-icon="boards"></span></button>
+             aria-label="Переключить доску" aria-haspopup="listbox" aria-expanded="false"><span data-icon="boards"></span></button>
 
      <!-- Название доски — кнопка открытия панели проекта (описание,
           обновления, документы). Не поле ввода: переименовать проект
           можно в панели, в разделе «Обзор». Ширина ограничена и стабильна,
           поэтому кнопки вокруг не «бегают» при смене доски. -->
      <span id="board-title" class="board-title" role="button" tabindex="0"
+           aria-expanded="false" aria-controls="project-drawer"
            title="Информация о проекте: описание, обновления и документы"></span>
 
-     <button id="new-board-btn" class="icon-btn" title="Новая доска">+ доска</button>
+     <button id="new-board-btn" class="icon-btn" title="Новая доска" aria-label="Создать доску">+ доска</button>
      <!-- Перенос — операция над досками, поэтому стоит рядом с ними,
           а не среди действий над задачами справа. -->
-     <button id="bulk-move-btn" class="icon-btn" title="Массовый перенос задач по тегу"><span data-icon="move"></span> Перенос</button>
+     <button id="bulk-move-btn" class="icon-btn" title="Массовый перенос задач по тегу" aria-label="Массовый перенос задач по тегу"><span data-icon="move"></span><span class="bulk-move-label">Перенос</span></button>
   </div>
   <div class="topbar-center">
-    <input id="search-input" type="text" placeholder="Поиск по задачам…  ( / )" class="search-input">
+    <input id="search-input" type="text" placeholder="Поиск задач…" title="Поиск по задачам (клавиша /)"
+           aria-label="Поиск по задачам (клавиша /)" class="search-input">
+    <button id="task-filters-toggle" class="icon-btn" type="button"
+            aria-label="Фильтры задач" aria-expanded="false" aria-controls="task-filters-panel">
+      <span class="filters-label">Фильтры</span><span class="filters-mobile-icon" data-icon="panel" aria-hidden="true"></span>
+    </button>
+    <button id="calendar-toggle-btn" class="icon-btn" title="Календарь"
+            aria-label="Календарь" aria-expanded="false" aria-controls="calendar-panel">
+      <span data-icon="calendar"></span>
+    </button>
   </div>
   <div class="topbar-right">
-    <button id="task-filters-toggle" class="icon-btn" type="button"
-            aria-expanded="false" aria-controls="task-filters-panel">Фильтры</button>
-    <button id="calendar-toggle-btn" class="icon-btn" title="Календарь"><span data-icon="calendar"></span></button>
-    <button id="new-task-btn" class="btn-primary" title="Новая задача (N)">+ Задача</button>
+    <button id="new-task-btn" class="btn-primary" title="Новая задача (N)" aria-label="Создать задачу">
+      <span class="new-task-label">+ Задача</span><span class="new-task-mobile-icon" aria-hidden="true">+</span>
+    </button>
   </div>
   <section id="task-filters-panel" class="task-filters-panel" aria-label="Фильтры задач" hidden>
     <h3>Представления и фильтры</h3>
@@ -138,10 +147,10 @@
 
 <!-- Sliding calendar panel -->
 <div id="calendar-overlay" class="calendar-overlay hidden"></div>
-<aside id="calendar-panel" class="calendar-panel" data-header-accent>
+<aside id="calendar-panel" class="calendar-panel" aria-labelledby="calendar-heading" aria-hidden="true" inert data-header-accent>
   <div class="calendar-panel-header">
-    <h3>Календарь</h3>
-    <button id="calendar-close-btn" class="modal-close" title="Скрыть"><span data-icon="close"></span></button>
+    <h3 id="calendar-heading">Календарь</h3>
+    <button id="calendar-close-btn" class="modal-close" title="Скрыть" aria-label="Скрыть календарь"><span data-icon="close"></span></button>
   </div>
   <div class="calendar-panel-body">
     <div class="calendar-month-nav">
@@ -171,13 +180,13 @@
      Отдельная страница, поэтому поверхность доски не меняется —
      открывается поверх, как панель календаря. -->
 <div id="project-overlay" class="project-overlay" hidden></div>
-<aside id="project-drawer" class="project-drawer" aria-hidden="true">
+<aside id="project-drawer" class="project-drawer" aria-hidden="true" inert>
   <div class="project-drawer-header">
     <div class="project-drawer-heading">
       <h3 id="project-drawer-title">Проект</h3>
       <span id="project-drawer-sub" class="project-drawer-sub"></span>
     </div>
-    <button id="project-close" class="modal-close" title="Закрыть (Esc)"><span data-icon="close"></span></button>
+    <button id="project-close" class="modal-close" title="Закрыть (Esc)" aria-label="Закрыть проект"><span data-icon="close"></span></button>
   </div>
   <div id="project-tabs" class="project-tabs" role="tablist" aria-label="Разделы проекта">
     <button id="project-tab-overview" class="project-tab active" data-project-tab="overview"
@@ -307,30 +316,44 @@
   </div>
 </aside>
 
+<div id="mobile-tools-backdrop" class="mobile-tools-backdrop" hidden></div>
 <footer class="footer-bar">
   <span class="footer-brand">QuestLog<span id="app-version" class="footer-version" title="Какая сборка запущена"></span></span>
-  <div class="footer-right">
-    <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
-    <label class="identity-field" title="От чьего имени вы работаете — влияет на «Мои задачи» и автора новых комментариев">
-      Я:
-      <select id="current-user-select"></select>
-    </label>
-    <button id="manage-people-btn" class="icon-btn" title="Участники">Участники</button>
-    <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление">Резервные копии</button>
-    <!-- Тема оформления: список тем задан здесь, а оформление каждой —
-         в style.css (html[data-theme="..."]). Переключение — ui/theme.js. -->
-    <select id="theme-select" class="theme-select" title="Тема оформления">
-      <option value="retro" data-icon-text="theme">Ретро</option>
-      <option value="poster" data-icon-text="themePoster">Плакат</option>
-    </select>
-  </div>
+  <button id="mobile-tools-toggle" class="mobile-tools-toggle" type="button"
+          aria-expanded="false" aria-controls="mobile-tools-panel" aria-label="Дополнительные действия">
+    <span>Ещё</span><span data-icon="chevronDown" aria-hidden="true"></span>
+  </button>
+  <section id="mobile-tools-panel" class="mobile-tools-panel"
+           aria-labelledby="mobile-tools-heading" hidden inert>
+    <div class="mobile-tools-head">
+      <h2 id="mobile-tools-heading">Настройки и действия</h2>
+      <button id="mobile-tools-close" class="modal-close" type="button" aria-label="Закрыть дополнительные действия">
+        <span data-icon="close"></span>
+      </button>
+    </div>
+    <div class="footer-right" id="footer-actions">
+      <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
+      <label class="identity-field" title="От чьего имени вы работаете — влияет на «Мои задачи» и автора новых комментариев">
+        Я:
+        <select id="current-user-select"></select>
+      </label>
+      <button id="manage-people-btn" class="icon-btn" title="Участники">Участники</button>
+      <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление">Резервные копии</button>
+      <!-- Тема оформления: список тем задан здесь, а оформление каждой —
+           в style.css (html[data-theme="..."]). Переключение — ui/theme.js. -->
+      <select id="theme-select" class="theme-select" title="Тема оформления">
+        <option value="retro" data-icon-text="theme">Ретро</option>
+        <option value="poster" data-icon-text="themePoster">Плакат</option>
+      </select>
+    </div>
+  </section>
 </footer>
 
 <div id="backup-modal" class="modal-overlay hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="backup-heading">
     <div class="modal-header">
       <h3 id="backup-heading">Резервные копии</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть окно резервных копий"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body backup-modal-body">
       <p class="hint-text">Копия включает задачи, участников, документы проектов и вложения.</p>
@@ -360,7 +383,7 @@
   <div class="modal task-modal" role="dialog" aria-modal="true" aria-labelledby="tm-heading" data-header-accent>
     <div class="modal-header">
       <h3 id="tm-heading">Задача</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть задачу"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
       <section id="tm-template-section" class="tm-template-section" hidden>
@@ -497,10 +520,10 @@
 
 <!-- People management modal -->
 <div id="people-modal" class="modal-overlay hidden">
-  <div class="modal people-modal" role="dialog" aria-modal="true" data-header-accent>
+  <div class="modal people-modal" role="dialog" aria-modal="true" aria-labelledby="people-heading" data-header-accent>
     <div class="modal-header">
-      <h3>Участники</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <h3 id="people-heading">Участники</h3>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть участников"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
       <div id="people-list" class="people-list"></div>
@@ -515,10 +538,10 @@
 
 <!-- New board modal -->
 <div id="board-modal" class="modal-overlay hidden">
-  <div class="modal small-modal" role="dialog" aria-modal="true" data-header-accent>
+  <div class="modal small-modal" role="dialog" aria-modal="true" aria-labelledby="board-modal-heading" data-header-accent>
     <div class="modal-header">
-      <h3>Новая доска</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <h3 id="board-modal-heading">Новая доска</h3>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть создание доски"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
       <input id="new-board-name" placeholder="Название доски" autocomplete="off">
@@ -551,10 +574,10 @@
 
 <!-- Confirm dialog -->
 <div id="confirm-modal" class="modal-overlay hidden">
-  <div class="modal confirm-modal" role="alertdialog" aria-modal="true" data-header-accent>
+  <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" data-header-accent>
     <div class="modal-header">
       <h3 id="confirm-title">Подтверждение</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть подтверждение"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
       <p id="confirm-text"></p>
@@ -571,10 +594,10 @@
 
 <!-- Bulk move by tag modal -->
 <div id="bulk-move-modal" class="modal-overlay hidden">
-  <div class="modal small-modal" role="dialog" aria-modal="true" data-header-accent>
+  <div class="modal small-modal" role="dialog" aria-modal="true" aria-labelledby="bm-title" aria-describedby="bm-hint" data-header-accent>
     <div class="modal-header">
       <h3 id="bm-title">Массовый перенос задач</h3>
-      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+      <button class="modal-close" data-close title="Закрыть" aria-label="Закрыть перенос задач"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
       <p id="bm-hint" class="hint-text">Если колонка не выбрана — задачи распределяются по колонкам целевой доски с теми же названиями.</p>

@@ -25,6 +25,9 @@ export function renderCard(task, { draggable = true } = {}) {
   const card = document.createElement("div");
   card.className = "card";
   card.draggable = draggable;
+  card.setAttribute("role", "button");
+  card.setAttribute("tabindex", "0");
+  card.setAttribute("aria-label", `Открыть задачу: ${task.title}`);
   card.dataset.taskId = task.id;
 
   const tagsHtml = task.tags.length
@@ -95,6 +98,11 @@ export function renderCard(task, { draggable = true } = {}) {
   `;
 
   card.addEventListener("click", () => openTaskModal(task.id));
+  card.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    openTaskModal(task.id);
+  });
   // ПКМ по карточке — контекстное меню: менять задачу, не открывая её
   card.addEventListener("contextmenu", (e) => {
     e.preventDefault();

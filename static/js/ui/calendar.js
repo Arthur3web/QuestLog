@@ -14,6 +14,7 @@ let calendarOpen = false;
 let calendarViewDate = new Date(); // отображаемый месяц
 let calendarSelectedDate = toDateKey(new Date()); // выбранный день
 let calendarFilter = "all"; // фильтр списка дня: all | soon | overdue | done
+let calendarReturnFocus = null;
 
 // id колонок, считающихся завершёнными (Done/Cancelled — is_done_state)
 function doneColumnIds() {
@@ -45,22 +46,36 @@ function resetCalendarView() {
 
 function open() {
   calendarOpen = true;
+  calendarReturnFocus = document.activeElement;
   resetCalendarView();
-  byId("calendar-panel").classList.add("open");
+  const panel = byId("calendar-panel");
+  panel.inert = false;
+  panel.setAttribute("aria-hidden", "false");
+  panel.classList.add("open");
+  byId("calendar-toggle-btn").setAttribute("aria-expanded", "true");
   const overlay = byId("calendar-overlay");
   overlay.classList.remove("hidden");
   requestAnimationFrame(() => overlay.classList.add("open"));
+  byId("calendar-close-btn").focus();
   render();
 }
 
 function close() {
   calendarOpen = false;
-  byId("calendar-panel").classList.remove("open");
+  const panel = byId("calendar-panel");
+  panel.classList.remove("open");
+  panel.setAttribute("aria-hidden", "true");
+  panel.inert = true;
+  byId("calendar-toggle-btn").setAttribute("aria-expanded", "false");
   const overlay = byId("calendar-overlay");
   overlay.classList.remove("open");
   setTimeout(() => {
     if (!calendarOpen) overlay.classList.add("hidden");
   }, 220);
+  if (calendarReturnFocus && calendarReturnFocus.isConnected) {
+    calendarReturnFocus.focus();
+  }
+  calendarReturnFocus = null;
 }
 
 function buildMonthGrid(tasksByDay) {
@@ -238,6 +253,23 @@ export function bindCalendar() {
     render();
   });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && calendarOpen && !isModalOpen()) {
+      const panel = byId("calendar-panel");
+      const focusable = [...panel.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )].filter(element => element.getClientRects().length > 0);
+      if (focusable.length) {
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
     if (e.key === "Escape" && calendarOpen && !isModalOpen()) close();
   });
 }

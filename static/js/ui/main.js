@@ -39,6 +39,7 @@ import { bindProjectDrawer } from "./project-drawer.js";
 import { bindCommandPalette } from "./command-palette.js";
 import { bindBackups } from "./backups.js";
 import { bindTaskFilters, persistTaskFilterSelection } from "./filters.js";
+import { bindMobileShell } from "./mobile-shell.js";
 
 async function boot() {
   renderIcons();
@@ -85,6 +86,8 @@ function startApp() {
 
 
 function bindGlobalEvents() {
+  bindMobileShell();
+
   // Поиск
   byId("search-input").addEventListener("input", e => {
     setSearchQuery(e.target.value);

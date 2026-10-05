@@ -56,11 +56,21 @@ body { transition: background 0.2s, color 0.2s; }
 
 * { box-sizing: border-box; }
 
+:where(button, a, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::selection { background: var(--accent-glow); }
 
 html, body { height: 100%; }
 
 body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   margin: 0;
   font-family: var(--font);
   background: var(--bg);
@@ -91,6 +101,7 @@ body {
    ============================================================ */
 .topbar {
   position: relative; /* точка отсчёта для выпадающего меню досок */
+  flex: 0 0 auto;
   min-height: 58px;
   display: flex;
   align-items: center;
@@ -104,9 +115,81 @@ body {
 }
 
 @media (max-width: 720px) {
-  .topbar-center { order: 3; width: 100%; }
-  .search-input { width: 100%; max-width: none; }
-  .board { height: calc(100vh - 96px - 46px); }
+  body {
+    padding-top: env(safe-area-inset-top);
+  }
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    flex: 0 0 auto;
+    align-items: stretch;
+    gap: 6px 8px;
+    padding: 8px 12px;
+  }
+  .topbar-left {
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    flex: none;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .topbar-right {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    min-width: 0;
+    flex: none;
+  }
+  .topbar-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+  .topbar .icon-btn,
+  .topbar .btn-primary {
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .topbar-left .board-title {
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar #board-switch-btn,
+  .topbar #new-task-btn,
+  .topbar-center #task-filters-toggle,
+  .topbar-center #calendar-toggle-btn {
+    width: 44px;
+    padding: 8px;
+  }
+  .topbar .search-input {
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+  .topbar #new-task-btn { font-size: 20px; line-height: 1; }
+  .topbar .icon-btn .icon,
+  .topbar .btn-primary .icon { margin: 0; }
+  .topbar .icon-btn { padding: 8px; }
 }
 
 .topbar-left, .topbar-right {
@@ -319,6 +402,7 @@ body {
    Footer bar — secondary/meta controls (filters, identity, theme)
    ============================================================ */
 .footer-bar {
+  flex: 0 0 auto;
   height: 46px;
   display: flex;
   align-items: center;
@@ -329,6 +413,13 @@ body {
   border-top: var(--border-width) solid var(--border);
   flex-wrap: wrap;
 }
+
+.mobile-tools-toggle,
+.mobile-tools-head { display: none; }
+
+.mobile-tools-panel { display: contents; }
+.mobile-tools-panel[hidden] { display: none; }
+.mobile-tools-panel .footer-right { display: flex; }
 
 .footer-brand {
   font-family: var(--font-display);
@@ -391,12 +482,14 @@ body {
    Board / columns
    ============================================================ */
 .board {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   align-items: flex-start;
   gap: 16px;
   padding: 20px;
   overflow-x: auto;
-  height: calc(100vh - 58px - 46px);
+  height: auto;
 }
 
 .column {
@@ -865,11 +958,28 @@ body {
 
 /* Narrow window / phone-width: stack footer actions and meta grid */
 @media (max-width: 560px) {
+  .modal-overlay {
+    padding: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .modal {
+    max-height: calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .modal-header { padding: 12px 14px; }
+  .modal-body { padding: 14px; }
+  .modal-footer { padding: 10px 14px; }
   .modal-footer { flex-direction: column; align-items: stretch; }
   .modal-footer #tm-delete { order: 2; }
   .modal-footer .footer-actions { order: 1; justify-content: stretch; }
-  .modal-footer .footer-actions button { flex: 1; }
+  .modal-footer .footer-actions button { flex: 1; min-height: 44px; }
+  .modal-header .modal-close { width: 44px; height: 44px; }
+  .modal input,
+  .modal select,
+  .modal textarea { font-size: 16px; }
   .tm-meta-grid { grid-template-columns: 1fr !important; }
+  .task-modal { width: 100%; max-width: 100%; }
+  .dependency-composer { flex-wrap: wrap; }
+  .dependency-composer select { flex-basis: 100%; }
 }
 
 .task-modal { width: 640px; max-width: 96vw; }
@@ -2414,9 +2524,82 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 /* На узком экране панель занимает всю ширину: колонки под ней всё равно
    не видны, но рамка и отступы остаются те же. */
 @media (max-width: 480px) {
+  .topbar-left > .logo-mark,
+  .topbar-left #bulk-move-btn .bulk-move-label { display: none; }
+  .topbar-left #bulk-move-btn { padding: 7px 9px; }
+  .topbar-left { gap: 6px; }
+  .column-actions button {
+    min-width: 44px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .task-filters-panel {
+    position: fixed;
+    top: calc(112px + env(safe-area-inset-top));
+    right: 10px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 10px;
+    width: auto;
+    max-height: none;
+    overflow-y: auto;
+  }
+  .task-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .task-filters-panel input,
+  .task-filters-panel select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .task-filter-actions button { min-height: 44px; }
+  .task-filter-save-row { align-items: stretch; }
+  .task-filter-save-row button { flex: 0 0 auto; }
+  .calendar-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    max-width: none;
+    height: min(88dvh, 760px);
+    border-top: var(--border-width) solid var(--border);
+    border-left: 0;
+    transform: translateY(100%);
+  }
+  .calendar-panel.open { transform: translateY(0); }
+  .calendar-panel-header {
+    padding: 10px 14px;
+    padding-top: calc(10px + env(safe-area-inset-top));
+  }
+  .calendar-panel-header .modal-close { width: 44px; height: 44px; }
+  .calendar-month-nav .icon-btn { width: 44px; height: 44px; padding: 8px; }
+  .calendar-panel-body {
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  .calendar-grid { gap: 2px; margin-bottom: 10px; }
+  .calendar-day { min-height: 44px; }
+  .calendar-filters { flex-wrap: wrap; }
+  .calendar-filters .cal-filter { min-height: 44px; }
   .project-drawer { width: 100vw; }
-  .project-tabs { padding: 8px 10px; }
+  .project-drawer {
+    top: 0;
+    bottom: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .project-tabs { gap: 6px; padding: 8px 10px; }
+  .project-tab { min-height: 44px; padding: 8px 5px; }
+  .project-drawer-header .modal-close { width: 44px; height: 44px; }
   .project-drawer-body { padding: 12px 10px 18px; }
+  .modal input,
+  .modal select,
+  .modal textarea { font-size: 16px; }
+  .board-menu {
+    width: min(320px, calc(100vw - 24px));
+    min-width: 0;
+    max-height: min(60dvh, 360px);
+  }
+  .board-menu-item { min-height: 44px; display: flex; align-items: center; }
 }
 
 /* ============================================================
@@ -3642,4 +3825,156 @@ html[data-theme="poster"] .cal-filter.active {
   background: var(--accent);
   border-color: var(--poster-ink);
   color: var(--on-accent);
+}
+
+.new-task-mobile-icon,
+.filters-mobile-icon { display: none; }
+.topbar-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .topbar-left { gap: 6px; }
+  .board {
+    padding: 10px 12px;
+    height: auto;
+    flex: 1 1 0;
+    min-height: 0;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .board::-webkit-scrollbar { height: 4px; }
+  .board::-webkit-scrollbar-track { background: transparent; }
+  .board::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  .board::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border: 0;
+  }
+  .column .task-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .column .task-list::-webkit-scrollbar { width: 4px; }
+  .column .task-list::-webkit-scrollbar-track { background: transparent; }
+  .column .task-list::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  .column .task-list::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border: 0;
+  }
+  .column {
+    flex: 0 0 calc(100vw - 24px);
+    width: calc(100vw - 24px);
+    scroll-snap-align: start;
+  }
+  .mobile-tools-toggle,
+  .mobile-tools-head { display: flex; }
+  .mobile-tools-panel { display: block; }
+  .mobile-tools-panel[hidden] { display: none; }
+  #footer-actions {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+  }
+  .footer-bar {
+    position: relative;
+    z-index: 40;
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    justify-content: stretch;
+    flex-wrap: nowrap;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    border-top: var(--border-width) solid var(--border);
+  }
+  .footer-brand { display: none; }
+  .mobile-tools-toggle {
+    min-height: 44px;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: var(--border-width) solid var(--border);
+    background: var(--surface-sunken);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .mobile-tools-toggle .icon { width: 14px; height: 14px; margin: 0; }
+  .mobile-tools-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
+  .mobile-tools-panel {
+    position: fixed;
+    z-index: 41;
+    left: 10px;
+    right: 10px;
+    bottom: calc(62px + env(safe-area-inset-bottom));
+    max-height: min(65dvh, 560px);
+    overflow-y: auto;
+    padding: 12px;
+    background: var(--surface-raised);
+    border: var(--border-width) solid var(--border);
+    box-shadow: var(--shadow-modal);
+  }
+  .mobile-tools-panel[hidden] { display: none; }
+  .mobile-tools-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .mobile-tools-head .modal-close { width: 44px; height: 44px; }
+  .mobile-tools-head h2 {
+    margin: 0;
+    font: 700 15px/1.3 var(--font-display);
+  }
+  .mobile-tools-backdrop {
+    position: fixed;
+    z-index: 39;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+  }
+  .mobile-tools-backdrop[hidden] { display: none; }
+  .footer-right .icon-btn,
+  .footer-right .theme-select,
+  .footer-right .identity-field select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    font-size: 13px;
+  }
+  .footer-right .icon-btn {
+    height: auto;
+    padding: 6px;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .footer-right .identity-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .footer-right .identity-field select { max-width: none; padding: 6px 8px; }
+  .footer-right .theme-select { padding: 6px 18px 6px 8px; }
+  .new-task-mobile-icon,
+  .filters-mobile-icon { display: inline-flex; }
+  .topbar .filters-mobile-icon .icon { width: 17px; height: 17px; }
+  .topbar .filters-label,
+  .topbar .new-task-label { display: none; }
+  .topbar .filters-mobile-icon,
+  .topbar .new-task-mobile-icon { display: inline-flex; }
 }

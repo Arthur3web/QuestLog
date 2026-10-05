@@ -178,7 +178,7 @@ function syncControls() {
   const active = hasActiveTaskFilters();
   toggle.classList.toggle("toggle-active", active);
   toggle.setAttribute("aria-pressed", String(active));
-  toggle.textContent = active ? "Фильтры •" : "Фильтры";
+  toggle.querySelector(".filters-label").textContent = active ? "Фильтры •" : "Фильтры";
   byId("my-tasks-btn").classList.toggle("toggle-active", onlyMine);
 }
 
