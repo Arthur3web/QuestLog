@@ -24,6 +24,7 @@ export let openTaskId = null;
 export let openTaskSnapshot = null; // поля задачи на момент открытия/сохранения
 export let searchQuery = "";
 export let onlyMine = false;
+export let taskFilters = { assigneeId: "", priority: "", tag: "", due: "" };
 export let columnComposeOpen = false; // открыта ли инлайн-форма добавления колонки
 
 // --- сеттеры: единственный способ изменить состояние ---
@@ -62,6 +63,9 @@ export function setSearchQuery(q) {
 }
 export function setOnlyMine(v) {
   onlyMine = v;
+}
+export function setTaskFilters(next) {
+  taskFilters = { ...next };
 }
 export function setColumnComposeOpen(v) {
   columnComposeOpen = v;

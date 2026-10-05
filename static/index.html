@@ -78,9 +78,60 @@
     <input id="search-input" type="text" placeholder="Поиск по задачам…  ( / )" class="search-input">
   </div>
   <div class="topbar-right">
+    <button id="task-filters-toggle" class="icon-btn" type="button"
+            aria-expanded="false" aria-controls="task-filters-panel">Фильтры</button>
     <button id="calendar-toggle-btn" class="icon-btn" title="Календарь"><span data-icon="calendar"></span></button>
-       <button id="new-task-btn" class="btn-primary" title="Новая задача (N)">+ Задача</button>
+    <button id="new-task-btn" class="btn-primary" title="Новая задача (N)">+ Задача</button>
+  </div>
+  <section id="task-filters-panel" class="task-filters-panel" aria-label="Фильтры задач" hidden>
+    <h3>Представления и фильтры</h3>
+    <label class="task-filter-field">
+      <span>Сохранённое представление</span>
+      <select id="saved-view-select" aria-label="Сохранённое представление"></select>
+    </label>
+    <div class="task-filter-grid">
+      <label class="task-filter-field">
+        <span>Исполнитель</span>
+        <select id="task-filter-assignee">
+          <option value="">Все</option>
+          <option value="unassigned">Без исполнителя</option>
+        </select>
+      </label>
+      <label class="task-filter-field">
+        <span>Приоритет</span>
+        <select id="task-filter-priority">
+          <option value="">Любой</option>
+          <option value="high">Высокий</option>
+          <option value="medium">Средний</option>
+          <option value="normal">Обычный</option>
+          <option value="low">Низкий</option>
+        </select>
+      </label>
+      <label class="task-filter-field">
+        <span>Тег содержит</span>
+        <input id="task-filter-tag" type="search" maxlength="80" autocomplete="off" placeholder="Например, Работа">
+      </label>
+      <label class="task-filter-field">
+        <span>Срок</span>
+        <select id="task-filter-due">
+          <option value="">Любой</option>
+          <option value="overdue">Просрочено</option>
+          <option value="today">На сегодня</option>
+          <option value="week">На 7 дней</option>
+          <option value="none">Без срока</option>
+        </select>
+      </label>
     </div>
+    <div class="task-filter-actions">
+      <button id="task-filter-clear" class="btn-secondary" type="button">Сбросить</button>
+      <button id="saved-view-delete" class="btn-secondary" type="button" disabled>Удалить вид</button>
+    </div>
+    <div class="task-filter-save-row">
+      <input id="saved-view-name" type="text" maxlength="60" placeholder="Название вида" autocomplete="off">
+      <button id="saved-view-save" class="btn-primary" type="button">Сохранить вид</button>
+    </div>
+    <p class="hint-text">Перетаскивание задач отключается, пока активны фильтры.</p>
+  </section>
 </header>
 
 <main id="board" class="board"></main>

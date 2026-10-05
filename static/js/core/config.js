@@ -29,6 +29,7 @@ export const LS_KEYS = {
   boardId: "tb_board_id",
   currentUser: "tb_current_user",
   theme: "tb_theme",
+  taskViews: "tb_task_views_",
 };
 
 // Текст для новых сущностей и плейсхолдеры пустых списков

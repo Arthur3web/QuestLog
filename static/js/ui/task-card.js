@@ -21,10 +21,10 @@ let contextMenuTaskId = null;
 // ------------------------------------------------------------
 // Карточка
 // ------------------------------------------------------------
-export function renderCard(task) {
+export function renderCard(task, { draggable = true } = {}) {
   const card = document.createElement("div");
   card.className = "card";
-  card.draggable = true;
+  card.draggable = draggable;
   card.dataset.taskId = task.id;
 
   const tagsHtml = task.tags.length

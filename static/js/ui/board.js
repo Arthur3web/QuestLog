@@ -14,6 +14,7 @@ import { confirmDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { renderCard } from "./task-card.js";
 import { loadState } from "../domain/state-loader.js";
+import { hasActiveTaskFilters, matchesTaskFilters } from "./filters.js";
 
 export function renderBoard() {
   const board = byId("board");
@@ -36,7 +37,12 @@ function renderColumn(col) {
   const wrap = document.createElement("div");
   wrap.className = "column";
 
-  const visibleTasks = col.tasks.filter(t => taskMatchesSearch(t) && (!onlyMine || t.assignee_id === currentUserId));
+  const filtered = hasActiveTaskFilters() || Boolean(searchQuery);
+  const visibleTasks = col.tasks.filter(
+    t => taskMatchesSearch(t) &&
+      (!onlyMine || t.assignee_id === currentUserId) &&
+      matchesTaskFilters(t, col),
+  );
 
   const header = document.createElement("div");
   header.className = "column-header";
@@ -82,7 +88,7 @@ function renderColumn(col) {
   const list = document.createElement("div");
   list.className = "task-list";
   list.dataset.columnId = col.id;
-  visibleTasks.forEach(t => list.appendChild(renderCard(t)));
+  visibleTasks.forEach(t => list.appendChild(renderCard(t, { draggable: !filtered })));
   attachDropZone(list);
   wrap.appendChild(list);
 

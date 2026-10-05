@@ -1,0 +1,360 @@
+import { byId } from "../core/dom.js";
+import { LS_KEYS } from "../core/config.js";
+import { confirmDialog } from "../core/modal.js";
+import { showToast } from "../core/toast.js";
+import {
+  currentBoardId,
+  onlyMine,
+  searchQuery,
+  setOnlyMine,
+  setSearchQuery,
+  setTaskFilters,
+  state,
+  taskFilters,
+} from "../domain/store.js";
+import { onStateLoaded } from "../domain/state-loader.js";
+
+const EMPTY_FILTERS = { assigneeId: "", priority: "", tag: "", due: "" };
+const PRIORITIES = new Set(["high", "medium", "normal", "low"]);
+const DUE_FILTERS = new Set(["overdue", "today", "week", "none"]);
+
+let onChange = () => {};
+let savedViews = [];
+let selectedViewId = "";
+
+function storageKey(boardId) {
+  return `${LS_KEYS.taskViews}${boardId}`;
+}
+
+function normalizeQuery(value) {
+  return typeof value === "string" ? value : "";
+}
+
+function normalizeFilters(value) {
+  if (!value || typeof value !== "object") return { ...EMPTY_FILTERS };
+  return {
+    assigneeId:
+      value.assigneeId === "unassigned" ||
+      (typeof value.assigneeId === "string" && /^\d+$/.test(value.assigneeId))
+        ? value.assigneeId
+        : "",
+    priority: PRIORITIES.has(value.priority) ? value.priority : "",
+    tag: typeof value.tag === "string" ? value.tag.trim().slice(0, 80) : "",
+    due: DUE_FILTERS.has(value.due) ? value.due : "",
+  };
+}
+
+function readBoardSettings() {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey(currentBoardId)) || "{}");
+    const views = Array.isArray(value.views)
+      ? value.views.filter(
+          view =>
+            view &&
+            typeof view.id === "string" &&
+            typeof view.name === "string" &&
+            view.name.trim() &&
+            view.name.length <= 60,
+        ).map(view => ({
+          id: view.id,
+          name: view.name.trim(),
+          filters: normalizeFilters(view.filters),
+          onlyMine: Boolean(view.onlyMine),
+          query: normalizeQuery(view.query),
+        }))
+      : [];
+    const selection = value.selection || {};
+    return {
+      views,
+      selection: {
+        filters: normalizeFilters(selection.filters),
+        onlyMine: Boolean(selection.onlyMine),
+        query: normalizeQuery(selection.query),
+      },
+    };
+  } catch (error) {
+    console.error("[QuestLog] Не удалось прочитать сохранённые представления:", error);
+    showToast("Не удалось прочитать фильтры из локального хранилища");
+    return { views: [], selection: {} };
+  }
+}
+
+function writeBoardSettings(selection = null) {
+  try {
+    localStorage.setItem(
+      storageKey(currentBoardId),
+      JSON.stringify({
+        views: savedViews,
+        selection: selection || { filters: taskFilters, onlyMine, query: searchQuery },
+      }),
+    );
+    return true;
+  } catch (error) {
+    console.error("[QuestLog] Не удалось сохранить фильтры:", error);
+    showToast("Не удалось сохранить представление в локальном хранилище");
+    return false;
+  }
+}
+
+function dateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function hasActiveTaskFilters() {
+  return Boolean(
+    taskFilters.assigneeId ||
+    taskFilters.priority ||
+    taskFilters.tag ||
+    taskFilters.due ||
+    onlyMine,
+  );
+}
+
+export function matchesTaskFilters(task, column) {
+  if (
+    taskFilters.assigneeId === "unassigned" &&
+    task.assignee_id != null
+  ) return false;
+  if (
+    taskFilters.assigneeId &&
+    taskFilters.assigneeId !== "unassigned" &&
+    Number(task.assignee_id) !== Number(taskFilters.assigneeId)
+  ) return false;
+  if (taskFilters.priority && task.priority !== taskFilters.priority) return false;
+  if (
+    taskFilters.tag &&
+    !(task.tags || []).some(tag => tag.toLocaleLowerCase().includes(taskFilters.tag.toLocaleLowerCase()))
+  ) return false;
+
+  const dueDate = task.due_date || "";
+  if (!taskFilters.due) return true;
+  if (taskFilters.due === "none") return !dueDate;
+  if (!dueDate || column.is_done_state) return false;
+
+  const today = dateKey(new Date());
+  if (taskFilters.due === "overdue") return dueDate < today;
+  if (taskFilters.due === "today") return dueDate === today;
+  if (taskFilters.due === "week") {
+    const nextWeek = new Date();
+    nextWeek.setDate(nextWeek.getDate() + 6);
+    return dueDate >= today && dueDate <= dateKey(nextWeek);
+  }
+  return true;
+}
+
+function populateAssignees() {
+  const select = byId("task-filter-assignee");
+  const selected = taskFilters.assigneeId;
+  select.replaceChildren(
+    new Option("Все", ""),
+    new Option("Без исполнителя", "unassigned"),
+  );
+  state.users.forEach(user => select.add(new Option(user.name, String(user.id))));
+  select.value = selected;
+  if (select.value !== selected) {
+    select.value = "";
+    setTaskFilters({ ...taskFilters, assigneeId: "" });
+  }
+}
+
+function populateSavedViews() {
+  const select = byId("saved-view-select");
+  select.replaceChildren(new Option("Текущие фильтры", ""));
+  savedViews.forEach(view => select.add(new Option(view.name, view.id)));
+  select.value = selectedViewId;
+  if (select.value !== selectedViewId) selectedViewId = "";
+  byId("saved-view-delete").disabled = !selectedViewId;
+}
+
+function syncControls() {
+  byId("task-filter-assignee").value = taskFilters.assigneeId;
+  byId("task-filter-priority").value = taskFilters.priority;
+  byId("task-filter-tag").value = taskFilters.tag;
+  byId("task-filter-due").value = taskFilters.due;
+  const toggle = byId("task-filters-toggle");
+  const active = hasActiveTaskFilters();
+  toggle.classList.toggle("toggle-active", active);
+  toggle.setAttribute("aria-pressed", String(active));
+  toggle.textContent = active ? "Фильтры •" : "Фильтры";
+  byId("my-tasks-btn").classList.toggle("toggle-active", onlyMine);
+}
+
+function restoreBoardSettings() {
+  if (!currentBoardId) return;
+  const settings = readBoardSettings();
+  savedViews = settings.views;
+  selectedViewId = "";
+  setTaskFilters(normalizeFilters(settings.selection.filters));
+  setOnlyMine(Boolean(settings.selection.onlyMine));
+  setSearchQuery(normalizeQuery(settings.selection.query));
+  byId("search-input").value = searchQuery;
+  populateAssignees();
+  populateSavedViews();
+  syncControls();
+}
+
+function persistSelection() {
+  if (!currentBoardId) return;
+  return writeBoardSettings();
+}
+
+function updateFilters(patch) {
+  setTaskFilters({ ...taskFilters, ...patch });
+  selectedViewId = "";
+  populateSavedViews();
+  syncControls();
+  persistSelection();
+  onChange();
+}
+
+function applySavedView(view) {
+  setTaskFilters(normalizeFilters(view.filters));
+  setOnlyMine(view.onlyMine);
+  setSearchQuery(normalizeQuery(view.query));
+  byId("search-input").value = searchQuery;
+  selectedViewId = view.id;
+  populateAssignees();
+  populateSavedViews();
+  syncControls();
+  persistSelection();
+  onChange();
+}
+
+function saveCurrentView() {
+  const input = byId("saved-view-name");
+  const name = input.value.trim();
+  if (!name) {
+    showToast("Введите название представления");
+    input.focus();
+    return;
+  }
+  const existing = savedViews.find(
+    view => view.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+  );
+  const previousViews = savedViews;
+  const previousSelection = selectedViewId;
+  const view = {
+    id: existing ? existing.id : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    filters: { ...taskFilters },
+    onlyMine,
+    query: searchQuery,
+  };
+  savedViews = existing
+    ? savedViews.map(item => item.id === existing.id ? view : item)
+    : [...savedViews, view];
+  selectedViewId = view.id;
+  populateSavedViews();
+  input.value = "";
+  if (!persistSelection()) {
+    savedViews = previousViews;
+    selectedViewId = previousSelection;
+    populateSavedViews();
+    return;
+  }
+  showToast(existing ? "Представление обновлено" : "Представление сохранено");
+}
+
+async function deleteSelectedView() {
+  const view = savedViews.find(item => item.id === selectedViewId);
+  if (!view) return;
+  const confirmed = await confirmDialog(`Удалить представление «${view.name}»?`, {
+    title: "Удалить представление",
+    okLabel: "Удалить",
+    danger: true,
+  });
+  if (!confirmed) return;
+  const previousViews = savedViews;
+  savedViews = savedViews.filter(item => item.id !== view.id);
+  selectedViewId = "";
+  populateSavedViews();
+  if (!persistSelection()) {
+    savedViews = previousViews;
+    selectedViewId = view.id;
+    populateSavedViews();
+  }
+}
+
+function setPanelOpen(open) {
+  const panel = byId("task-filters-panel");
+  panel.hidden = !open;
+  byId("task-filters-toggle").setAttribute("aria-expanded", String(open));
+}
+
+export function persistTaskFilterSelection() {
+  const selected = savedViews.find(view => view.id === selectedViewId);
+  if (
+    selected &&
+    (
+      JSON.stringify(selected.filters) !== JSON.stringify(taskFilters) ||
+      selected.onlyMine !== onlyMine ||
+      selected.query !== searchQuery
+    )
+  ) {
+    selectedViewId = "";
+    populateSavedViews();
+  }
+  syncControls();
+  persistSelection();
+}
+
+export function bindTaskFilters(render) {
+  onChange = render;
+  restoreBoardSettings();
+  render();
+  onStateLoaded(restoreBoardSettings);
+
+  const toggle = byId("task-filters-toggle");
+  toggle.addEventListener("click", () => setPanelOpen(byId("task-filters-panel").hidden));
+  byId("saved-view-select").addEventListener("change", event => {
+    const view = savedViews.find(item => item.id === event.target.value);
+    if (view) applySavedView(view);
+    else selectedViewId = "";
+    populateSavedViews();
+  });
+  byId("task-filter-assignee").addEventListener("change", event =>
+    updateFilters({ assigneeId: event.target.value }),
+  );
+  byId("task-filter-priority").addEventListener("change", event =>
+    updateFilters({ priority: event.target.value }),
+  );
+  byId("task-filter-tag").addEventListener("input", event =>
+    updateFilters({ tag: event.target.value }),
+  );
+  byId("task-filter-due").addEventListener("change", event =>
+    updateFilters({ due: event.target.value }),
+  );
+  byId("task-filter-clear").addEventListener("click", () => {
+    setTaskFilters({ ...EMPTY_FILTERS });
+    setOnlyMine(false);
+    setSearchQuery("");
+    byId("search-input").value = "";
+    selectedViewId = "";
+    populateAssignees();
+    populateSavedViews();
+    syncControls();
+    persistSelection();
+    onChange();
+  });
+  byId("saved-view-save").addEventListener("click", saveCurrentView);
+  byId("saved-view-name").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveCurrentView();
+    }
+  });
+  byId("saved-view-delete").addEventListener("click", deleteSelectedView);
+  document.addEventListener("click", event => {
+    if (
+      !byId("task-filters-panel").hidden &&
+      !event.target.closest("#task-filters-panel") &&
+      !event.target.closest("#task-filters-toggle")
+    ) setPanelOpen(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !byId("task-filters-panel").hidden) setPanelOpen(false);
+  });
+}

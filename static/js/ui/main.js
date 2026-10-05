@@ -38,6 +38,7 @@ import { applyTheme, bindTheme, currentTheme } from "./theme.js";
 import { bindProjectDrawer } from "./project-drawer.js";
 import { bindCommandPalette } from "./command-palette.js";
 import { bindBackups } from "./backups.js";
+import { bindTaskFilters, persistTaskFilterSelection } from "./filters.js";
 
 async function boot() {
   renderIcons();
@@ -87,6 +88,7 @@ function bindGlobalEvents() {
   // Поиск
   byId("search-input").addEventListener("input", e => {
     setSearchQuery(e.target.value);
+    persistTaskFilterSelection();
     renderBoard();
   });
 
@@ -95,6 +97,7 @@ function bindGlobalEvents() {
   myTasksBtn.addEventListener("click", () => {
     setOnlyMine(!onlyMine);
     myTasksBtn.classList.toggle("toggle-active", onlyMine);
+    persistTaskFilterSelection();
     renderBoard();
   });
 
@@ -133,6 +136,7 @@ function bindGlobalEvents() {
   bindProjectDrawer();
   bindCommandPalette();
   bindBackups();
+  bindTaskFilters(renderBoard);
   // Просмотрщик файлов общий для вложений задачи и документов проекта.
   bindFileLightbox();
   showAppVersion();

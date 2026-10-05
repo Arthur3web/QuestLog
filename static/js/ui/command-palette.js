@@ -21,6 +21,7 @@ import { openNewTaskModal } from "./task-modal.js";
 import { renderBoard } from "./board.js";
 import { switchBoard } from "./boards.js";
 import { applyTheme, availableThemes, currentTheme } from "./theme.js";
+import { persistTaskFilterSelection } from "./filters.js";
 
 // Команды: заголовок, подсказка (что делает), иконка, обработчик.
 // hint подставляется в строку поиска вместе с заголовком.
@@ -93,6 +94,7 @@ function buildCommands() {
     run: () => {
       setOnlyMine(!onlyMine);
       byId("my-tasks-btn").classList.toggle("toggle-active", onlyMine);
+      persistTaskFilterSelection();
       renderBoard();
     },
   });
