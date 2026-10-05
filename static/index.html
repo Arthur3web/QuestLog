@@ -265,6 +265,7 @@
       <select id="current-user-select"></select>
     </label>
     <button id="manage-people-btn" class="icon-btn" title="Участники">Участники</button>
+    <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление">Резервные копии</button>
     <!-- Тема оформления: список тем задан здесь, а оформление каждой —
          в style.css (html[data-theme="..."]). Переключение — ui/theme.js. -->
     <select id="theme-select" class="theme-select" title="Тема оформления">
@@ -273,6 +274,35 @@
     </select>
   </div>
 </footer>
+
+<div id="backup-modal" class="modal-overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="backup-heading">
+    <div class="modal-header">
+      <h3 id="backup-heading">Резервные копии</h3>
+      <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
+    </div>
+    <div class="modal-body backup-modal-body">
+      <p class="hint-text">Копия включает задачи, участников, документы проектов и вложения.</p>
+      <button id="backup-download-btn" class="btn-primary" type="button">Скачать копию сейчас</button>
+      <div class="backup-restore-block">
+        <h4>Автоматические копии</h4>
+        <p class="hint-text">Создаются ежедневно. Хранятся последние семь копий на этом компьютере.</p>
+        <div class="backup-restore-row">
+          <select id="backup-auto-select" aria-label="Автоматическая резервная копия"></select>
+          <button id="backup-auto-restore-btn" class="btn-secondary" type="button">Восстановить</button>
+        </div>
+        <p id="backup-auto-empty" class="hint-text" hidden>Автоматических копий пока нет.</p>
+      </div>
+      <div class="backup-restore-block">
+        <h4>Копия из файла</h4>
+        <label class="upload-btn">
+          Выбрать ZIP-копию
+          <input id="backup-file-input" type="file" accept=".zip,application/zip" hidden>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- Task detail modal -->
 <div id="task-modal" class="modal-overlay hidden">

@@ -37,6 +37,7 @@ import { attachDatePicker, bindDatePickers } from "./date-picker.js";
 import { applyTheme, bindTheme, currentTheme } from "./theme.js";
 import { bindProjectDrawer } from "./project-drawer.js";
 import { bindCommandPalette } from "./command-palette.js";
+import { bindBackups } from "./backups.js";
 
 async function boot() {
   renderIcons();
@@ -131,6 +132,7 @@ function bindGlobalEvents() {
   bindTheme();
   bindProjectDrawer();
   bindCommandPalette();
+  bindBackups();
   // Просмотрщик файлов общий для вложений задачи и документов проекта.
   bindFileLightbox();
   showAppVersion();

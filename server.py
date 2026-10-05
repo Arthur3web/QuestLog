@@ -26,7 +26,19 @@ import json
 import zipfile
 import mimetypes
 import datetime
+import logging
+import shutil
+import tempfile
+from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, send_file, g, abort
+from backup import (
+    AUTO_PREFIX,
+    BACKUP_LOCK,
+    MAX_BACKUP_BYTES,
+    create_backup,
+    restore_backup,
+    start_backup_scheduler,
+)
 
 # ============================================================
 # Paths & config
@@ -139,6 +151,8 @@ def _static_css():
     with open(os.path.join(STATIC_DIR, "style.css"), encoding="utf-8") as fh:
         return fh.read()
 MAX_UPLOAD_MB = 25
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+BACKUP_DIR = os.path.join(APP_DIR, "backups")
 MAX_PROJECT_DESC_CHARS = 5000
 # Сколько событий отдаём в панель проекта. Лента растёт безгранично,
 # но подгружать её целиком при каждом открытии не нужно.
@@ -153,7 +167,38 @@ os.makedirs(ATTACH_DIR, exist_ok=True)
 os.makedirs(DOC_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_BACKUP_BYTES + 1024 * 1024
+
+
+@app.before_request
+def limit_request_body():
+    limit = MAX_BACKUP_BYTES if request.endpoint == "restore_backup_api" else MAX_UPLOAD_BYTES
+    request.max_content_length = limit
+    if request.content_length is None:
+        return None
+    if request.content_length > limit:
+        return jsonify({"error": "Размер загружаемого файла превышает допустимый"}), 413
+    return None
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({"error": "Размер запроса превышает допустимый"}), 413
+
+
+@app.before_request
+def serialize_mutations_with_backups():
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        BACKUP_LOCK.acquire()
+        g.backup_lock_acquired = True
+
+
+@app.after_request
+def release_mutation_lock(response):
+    if g.pop("backup_lock_acquired", False):
+        BACKUP_LOCK.release()
+    return response
+
 
 DEFAULT_COLUMNS = ["Бэклог", "Todo", "In Progress", "Done", "Cancelled"]
 DEFAULT_COLORS = ["#6E56CF", "#E8590C", "#2F9E44", "#1971C2", "#C2255C", "#0CA678"]
@@ -648,6 +693,73 @@ def index():
 @app.route("/static/<path:path>")
 def static_files(path):
     return send_from_directory(STATIC_DIR, path)
+
+
+# ============================================================
+# Backups
+# ============================================================
+@app.route("/api/backups", methods=["POST"])
+def download_backup():
+    """Create a consistent, downloadable archive of the local application data."""
+    temp_dir = tempfile.mkdtemp(prefix="questlog-export-", dir=APP_DIR)
+    archive_path = os.path.join(temp_dir, "QuestLog-backup.zip")
+    try:
+        create_backup(DB_PATH, ATTACH_DIR, DOC_DIR, archive_path)
+        response = send_file(
+            archive_path,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name="QuestLog-backup.zip",
+        )
+        response.call_on_close(lambda: shutil.rmtree(temp_dir, ignore_errors=True))
+        return response
+    except (OSError, sqlite3.Error):
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        logging.getLogger(__name__).exception("Не удалось подготовить резервную копию QuestLog")
+        return jsonify({"error": "Не удалось создать резервную копию"}), 500
+
+
+@app.route("/api/backups", methods=["GET"])
+def list_automatic_backups():
+    backups = []
+    with BACKUP_LOCK:
+        for path in sorted(
+            Path(BACKUP_DIR).glob(f"{AUTO_PREFIX}*.zip"),
+            key=lambda item: item.name,
+            reverse=True,
+        ):
+            match = re.fullmatch(r"questlog-auto-(\d{4}-\d{2}-\d{2})-\d{6}\.zip", path.name)
+            if not match or not path.is_file():
+                continue
+            backups.append(
+                {"name": path.name, "date": match.group(1), "size_bytes": path.stat().st_size}
+            )
+    return jsonify(backups)
+
+
+@app.route("/api/backups/restore", methods=["POST"])
+def restore_backup_api():
+    uploaded = request.files.get("file")
+    if uploaded is None:
+        data = request.get_json(silent=True) or {}
+        backup_name = data.get("backup_name")
+        if not isinstance(backup_name, str) or not re.fullmatch(
+            r"questlog-auto-\d{4}-\d{2}-\d{2}-\d{6}\.zip", backup_name
+        ):
+            return jsonify({"error": "Выберите файл резервной копии"}), 400
+        uploaded = Path(BACKUP_DIR) / backup_name
+        if not uploaded.is_file():
+            return jsonify({"error": "Автоматическая копия не найдена"}), 404
+    elif not uploaded.filename:
+        return jsonify({"error": "Выберите файл резервной копии"}), 400
+    try:
+        restore_backup(uploaded, DB_PATH, ATTACH_DIR, DOC_DIR, BACKUP_DIR)
+    except (ValueError, zipfile.BadZipFile, sqlite3.DatabaseError, EOFError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError:
+        logging.getLogger(__name__).exception("Не удалось восстановить резервную копию QuestLog")
+        return jsonify({"error": "Не удалось восстановить копию. Перед операцией сохранена резервная копия текущих данных."}), 500
+    return jsonify({"ok": True})
 
 
 # ============================================================
@@ -2567,6 +2679,7 @@ def delete_user(user_id):
 # ============================================================
 if __name__ == "__main__":
     init_db()
+    start_backup_scheduler(DB_PATH, ATTACH_DIR, DOC_DIR, BACKUP_DIR)
     port = int(os.environ.get("TASKBOARD_PORT", "8420"))
     print(f"QuestLog запущен: http://127.0.0.1:{port}")
     print(f"Данные хранятся в: {APP_DIR}")

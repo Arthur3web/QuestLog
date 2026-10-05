@@ -428,6 +428,9 @@ def main():
         print("[QuestLog] уже запущен — окно поднято.")
         return
 
+    server.start_backup_scheduler(
+        server.DB_PATH, server.ATTACH_DIR, server.DOC_DIR, server.BACKUP_DIR
+    )
     save_port(port)
     start_server(port)
     for _ in range(50):  # ждём готовности сервера до 5 секунд

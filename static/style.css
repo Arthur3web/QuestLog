@@ -785,6 +785,22 @@ body {
   flex: 1 1 auto;
 }
 
+.backup-modal-body { width: min(520px, 88vw); }
+.backup-modal-body > .hint-text { margin-top: 0; }
+.backup-restore-block {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+}
+.backup-restore-block h4 { margin: 0 0 6px; }
+.backup-restore-block .hint-text { margin: 0 0 10px; }
+.backup-restore-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.backup-restore-row select { min-width: 0; flex: 1 1 auto; }
+
 .modal-footer {
   display: flex;
   align-items: center;

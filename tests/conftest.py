@@ -28,6 +28,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(server, "ATTACH_DIR", str(attach_dir))
     monkeypatch.setattr(server, "DOC_DIR", str(doc_dir))
+    monkeypatch.setattr(server, "BACKUP_DIR", str(tmp_path / "backups"))
     server.init_db()
     server.app.config.update(TESTING=True)
     with server.app.test_client() as test_client:
