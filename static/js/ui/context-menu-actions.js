@@ -29,10 +29,11 @@ export async function patchTask(taskId, fields) {
 
 export async function moveTaskToColumn(taskId, columnId) {
   if (!taskId) return;
-  await API.post(`/api/tasks/${taskId}/move`, {
+  const result = await API.post(`/api/tasks/${taskId}/move`, {
     column_id: columnId,
     position: 9999,
   });
+  if (result.recurring_task_id) showToast("Создана следующая повторяющаяся задача");
   await loadState();
 }
 

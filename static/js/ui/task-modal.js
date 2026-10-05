@@ -44,6 +44,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   titleInput.value = task.title;
   byId("tm-priority").value = task.priority;
   byId("tm-due").value = task.due_date || "";
+  byId("tm-recurrence").value = task.recurrence || "none";
   byId("tm-tags").value = task.tags.join(", ");
   byId("tm-description").value = task.description || "";
   autoGrowDescription();
@@ -64,6 +65,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
     priority: task.priority,
     assignee_id: String(task.assignee_id || ""),
     due_date: task.due_date || "",
+    recurrence: task.recurrence || "none",
     tags: task.tags.join(", "),
     column_id: String(task.column_id),
   });
@@ -149,6 +151,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   byId("tm-title-hint").hidden = true;
   byId("tm-priority").value = "normal";
   byId("tm-due").value = dueDate || "";
+  byId("tm-recurrence").value = "none";
   byId("tm-tags").value = "";
   byId("tm-description").value = "";
   renderTagPresets([]);
@@ -170,6 +173,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
     priority: "normal",
     assignee_id: String(currentUserId || ""),
     due_date: dueDate || "",
+    recurrence: "none",
     tags: "",
     column_id: createDefaults.column_id,
   });
@@ -227,6 +231,7 @@ function currentTaskFormValues() {
     priority: byId("tm-priority").value,
     assignee_id: byId("tm-assignee").value,
     due_date: byId("tm-due").value,
+    recurrence: byId("tm-recurrence").value,
     tags: byId("tm-tags").value.split(",").map(s => s.trim()).filter(Boolean).join(", "),
     column_id: byId("tm-column").value,
   };
@@ -846,6 +851,7 @@ export async function saveOpenTaskFromModal() {
         priority: form.priority,
         assignee_id: form.assignee_id ? Number(form.assignee_id) : null,
         due_date: form.due_date,
+        recurrence: form.recurrence,
         tags: form.tags.split(",").map(s => s.trim()).filter(Boolean),
       });
     } catch (e) {
@@ -861,6 +867,7 @@ export async function saveOpenTaskFromModal() {
   }
   if (!openTaskId || !isTaskFormDirty()) return;
   const form = currentTaskFormValues();
+  let recurringTaskCreated = false;
   try {
     await API.put(`/api/tasks/${openTaskId}`, {
       title: form.title,
@@ -868,13 +875,15 @@ export async function saveOpenTaskFromModal() {
       priority: form.priority,
       assignee_id: form.assignee_id ? Number(form.assignee_id) : null,
       due_date: form.due_date,
+      recurrence: form.recurrence,
       tags: form.tags.split(",").map(s => s.trim()).filter(Boolean),
     });
     if (form.column_id !== openTaskSnapshot.column_id) {
-      await API.post(`/api/tasks/${openTaskId}/move`, {
+      const result = await API.post(`/api/tasks/${openTaskId}/move`, {
         column_id: Number(form.column_id),
         position: 9999,
       });
+      recurringTaskCreated = !!result.recurring_task_id;
     }
   } catch (e) {
     // Раньше taskSaved выставлялся до запроса: при сетевой ошибке закрытие
@@ -884,6 +893,7 @@ export async function saveOpenTaskFromModal() {
     return;
   }
   taskSaved = true;
+  if (recurringTaskCreated) showToast("Создана следующая повторяющаяся задача");
   await loadState();
   closeOverlay(byId("task-modal"));
 }
@@ -921,6 +931,7 @@ export function bindTaskModal() {
   byId("tm-priority").addEventListener("change", updateSaveButtonState);
   byId("tm-assignee").addEventListener("change", updateSaveButtonState);
   byId("tm-due").addEventListener("change", updateSaveButtonState);
+  byId("tm-recurrence").addEventListener("change", updateSaveButtonState);
   byId("tm-column").addEventListener("change", updateSaveButtonState);
   byId("tm-tags").addEventListener("input", e => {
     const tags = e.target.value.split(",").map(s => s.trim()).filter(Boolean);

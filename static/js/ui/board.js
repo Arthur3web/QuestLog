@@ -173,7 +173,8 @@ function attachDropZone(list) {
     const cards = [...list.querySelectorAll(".card")];
     const position = cards.findIndex(c => Number(c.dataset.taskId) === taskId);
     try {
-      await API.post(`/api/tasks/${taskId}/move`, { column_id: columnId, position });
+      const result = await API.post(`/api/tasks/${taskId}/move`, { column_id: columnId, position });
+      if (result.recurring_task_id) showToast("Создана следующая повторяющаяся задача");
     } catch (err) {
       showToast("Не удалось переместить задачу");
       console.error("[QuestLog] move failed:", err);

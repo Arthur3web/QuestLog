@@ -134,9 +134,13 @@ async function executeBulkMove() {
   try {
     const result = await API.post("/api/tasks/bulk-move", payload);
     if (currentBulkTaskId) {
-      showToast(result.moved ? "Задача перенесена" : "Задача не найдена на этой доске");
+      showToast(result.moved
+        ? `Задача перенесена${result.recurring_created ? "; создана следующая повторяющаяся задача" : ""}`
+        : "Задача не найдена на этой доске");
     } else {
-      showToast(result.moved ? `Перенесено задач: ${result.moved}` : "Задач с таким тегом не найдено");
+      showToast(result.moved
+        ? `Перенесено задач: ${result.moved}${result.recurring_created ? `; создано повторов: ${result.recurring_created}` : ""}`
+        : "Задач с таким тегом не найдено");
     }
     currentBulkTaskId = null;
     hideModal("bulk-move-modal");

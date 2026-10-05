@@ -26,6 +26,7 @@ import json
 import zipfile
 import mimetypes
 import datetime
+import calendar
 import logging
 import shutil
 import tempfile
@@ -251,6 +252,27 @@ def valid_due_date(value):
     return value
 
 
+RECURRENCE_INTERVALS = {"none", "daily", "weekly", "monthly"}
+
+
+def next_recurrence_due_date(due_date, recurrence, recurrence_day=None):
+    if not due_date:
+        return ""
+    due = datetime.date.fromisoformat(due_date)
+    if recurrence == "daily":
+        next_due = due + datetime.timedelta(days=1)
+    elif recurrence == "weekly":
+        next_due = due + datetime.timedelta(days=7)
+    elif recurrence == "monthly":
+        month_index = due.year * 12 + due.month
+        year, month = divmod(month_index, 12)
+        day = min(recurrence_day or due.day, calendar.monthrange(year, month + 1)[1])
+        next_due = datetime.date(year, month + 1, day)
+    else:
+        return ""
+    return next_due.isoformat()
+
+
 # ============================================================
 # Миграции
 # ============================================================
@@ -270,6 +292,8 @@ def migrate_db(conn):
     _ensure_column(conn, "boards", "description", "description TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "boards", "docs_public", "docs_public INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "boards", "public_token", "public_token TEXT")
+    _ensure_column(conn, "tasks", "recurrence", "recurrence TEXT NOT NULL DEFAULT 'none'")
+    _ensure_column(conn, "tasks", "recurrence_day", "recurrence_day INTEGER")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS task_dependencies (
@@ -281,6 +305,11 @@ def migrate_db(conn):
         );
         CREATE INDEX IF NOT EXISTS idx_task_dependencies_blocker
             ON task_dependencies(blocker_task_id, blocked_task_id);
+        CREATE TABLE IF NOT EXISTS recurring_task_links (
+            source_task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+            next_task_id INTEGER UNIQUE REFERENCES tasks(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL
+        );
         """
     )
 
@@ -339,6 +368,8 @@ def init_db():
             assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
             tags TEXT NOT NULL DEFAULT '',
             due_date TEXT NOT NULL DEFAULT '',
+            recurrence TEXT NOT NULL DEFAULT 'none',
+            recurrence_day INTEGER,
             position INTEGER NOT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -474,6 +505,7 @@ def task_dict(row, comments_count=0, attachments_count=0, subtasks_total=0, subt
         "assignee_id": row["assignee_id"],
         "tags": [t for t in row["tags"].split(",") if t],
         "due_date": row["due_date"],
+        "recurrence": row["recurrence"],
         "position": row["position"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -2095,6 +2127,14 @@ def create_task():
     due_date = valid_due_date(data.get("due_date", ""))
     if due_date is None:
         return jsonify({"error": "Некорректная дата срока"}), 400
+    recurrence = data.get("recurrence", "none")
+    if not isinstance(recurrence, str) or recurrence not in RECURRENCE_INTERVALS:
+        return jsonify({"error": "Неизвестный интервал повторения"}), 400
+    recurrence_day = (
+        datetime.date.fromisoformat(due_date).day
+        if recurrence == "monthly" and due_date
+        else None
+    )
 
     db = get_db()
     column = db.execute(
@@ -2109,12 +2149,13 @@ def create_task():
     tags = ",".join([t.strip() for t in (data.get("tags") or []) if t.strip()])
     cur = db.execute(
         """INSERT INTO tasks (board_id, column_id, title, description, priority,
-           assignee_id, tags, due_date, position, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+           assignee_id, tags, due_date, recurrence, recurrence_day, position,
+           created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             board_id, column_id, title, data.get("description", ""),
             data.get("priority", "normal"), data.get("assignee_id"),
-            tags, due_date, max_pos + 1, ts, ts,
+            tags, due_date, recurrence, recurrence_day, max_pos + 1, ts, ts,
         ),
     )
     db.commit()
@@ -2122,6 +2163,87 @@ def create_task():
     log_event(board_id, "task_created", f"Задача «{title}» создана")
     db.commit()
     return jsonify(task_dict(row)), 201
+
+
+def create_next_recurring_task(db, task_id, source_column_id):
+    task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if not task or task["recurrence"] == "none":
+        return None
+    if db.execute(
+        "SELECT 1 FROM recurring_task_links WHERE source_task_id=?",
+        (task_id,),
+    ).fetchone():
+        return None
+
+    destination = db.execute(
+        "SELECT id, board_id, is_done_state FROM columns WHERE id=?",
+        (source_column_id,),
+    ).fetchone()
+    if not destination or destination["board_id"] != task["board_id"] or destination["is_done_state"]:
+        destination = db.execute(
+            """
+            SELECT id, board_id FROM columns
+            WHERE board_id=? AND is_done_state=0
+            ORDER BY position LIMIT 1
+            """,
+            (task["board_id"],),
+        ).fetchone()
+    if not destination:
+        destination = db.execute(
+            "SELECT id, board_id FROM columns WHERE board_id=? ORDER BY position LIMIT 1",
+            (task["board_id"],),
+        ).fetchone()
+    if not destination:
+        return None
+    destination_column_id = destination["id"]
+    position = db.execute(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE column_id=?",
+        (destination_column_id,),
+    ).fetchone()[0]
+    timestamp = now_iso()
+    next_due_date = next_recurrence_due_date(
+        task["due_date"], task["recurrence"], task["recurrence_day"]
+    )
+    cursor = db.execute(
+        """
+        INSERT INTO tasks (
+            board_id, column_id, title, description, priority, assignee_id, tags,
+            due_date, recurrence, recurrence_day, position, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            task["board_id"], destination_column_id, task["title"], task["description"],
+            task["priority"], task["assignee_id"], task["tags"], next_due_date,
+            task["recurrence"], task["recurrence_day"], position, timestamp, timestamp,
+        ),
+    )
+    next_task_id = cursor.lastrowid
+    subtasks = db.execute(
+        "SELECT title, position FROM subtasks WHERE task_id=? ORDER BY position",
+        (task_id,),
+    ).fetchall()
+    for subtask in subtasks:
+        db.execute(
+            """
+            INSERT INTO subtasks (task_id, title, done, position, created_at)
+            VALUES (?, ?, 0, ?, ?)
+            """,
+            (next_task_id, subtask["title"], subtask["position"], timestamp),
+        )
+    db.execute(
+        """
+        INSERT INTO recurring_task_links (source_task_id, next_task_id, created_at)
+        VALUES (?, ?, ?)
+        """,
+        (task_id, next_task_id, timestamp),
+    )
+    log_event(
+        task["board_id"],
+        "task_created",
+        f"Создан следующий повтор задачи «{task['title']}»",
+    )
+    return next_task_id
 
 
 @app.route("/api/tasks/<int:task_id>")
@@ -2265,7 +2387,7 @@ def update_task(task_id):
         abort(404)
 
     fields = {}
-    for key in ("title", "description", "priority", "due_date"):
+    for key in ("title", "description", "priority", "due_date", "recurrence"):
         if key in data:
             fields[key] = data[key]
     if "title" in fields:
@@ -2274,6 +2396,11 @@ def update_task(task_id):
             return jsonify({"error": "Название задачи не может быть пустым"}), 400
     if "priority" in fields and fields["priority"] not in ("high", "medium", "normal", "low"):
         return jsonify({"error": "Неизвестный приоритет"}), 400
+    if "recurrence" in fields and (
+        not isinstance(fields["recurrence"], str)
+        or fields["recurrence"] not in RECURRENCE_INTERVALS
+    ):
+        return jsonify({"error": "Неизвестный интервал повторения"}), 400
     if "due_date" in fields:
         checked_due = valid_due_date(fields["due_date"])
         if checked_due is None:
@@ -2283,6 +2410,14 @@ def update_task(task_id):
         fields["assignee_id"] = data["assignee_id"]
     if "tags" in data:
         fields["tags"] = ",".join([t.strip() for t in (data["tags"] or []) if t.strip()])
+    if "recurrence" in fields or "due_date" in fields:
+        effective_recurrence = fields.get("recurrence", row["recurrence"])
+        effective_due_date = fields.get("due_date", row["due_date"])
+        fields["recurrence_day"] = (
+            datetime.date.fromisoformat(effective_due_date).day
+            if effective_recurrence == "monthly" and effective_due_date
+            else None
+        )
 
     if fields:
         # Форма задачи отправляет себя целиком, поэтому в ленту попадают только
@@ -2290,7 +2425,8 @@ def update_task(task_id):
         changed = ", ".join(
             FIELD_LABELS.get(key, key)
             for key, value in fields.items()
-            if key != "updated_at" and not same_value(row[key], value)
+            if key not in ("updated_at", "recurrence_day")
+            and not same_value(row[key], value)
         )
         fields["updated_at"] = now_iso()
         set_clause = ", ".join(f"{k}=?" for k in fields)
@@ -2336,13 +2472,16 @@ def move_task(task_id):
     if not task:
         abort(404)
     target_column = db.execute(
-        "SELECT board_id FROM columns WHERE id=?", (new_column_id,)
+        "SELECT board_id, is_done_state FROM columns WHERE id=?", (new_column_id,)
     ).fetchone()
     if not target_column:
         return jsonify({"error": "Колонка не найдена"}), 404
     old_column_id = task["column_id"]
     old_board_id = task["board_id"]
     new_board_id = target_column["board_id"]
+    old_column = db.execute(
+        "SELECT is_done_state FROM columns WHERE id=?", (old_column_id,)
+    ).fetchone()
     if old_board_id != new_board_id and db.execute(
         """
         SELECT 1 FROM task_dependencies
@@ -2382,7 +2521,6 @@ def move_task(task_id):
             db.execute("UPDATE tasks SET position=? WHERE id=?", (i, tid))
 
     db.execute("UPDATE tasks SET updated_at=? WHERE id=?", (now_iso(), task_id))
-    db.commit()
     if old_board_id != new_board_id:
         target_board = db.execute("SELECT name FROM boards WHERE id=?", (new_board_id,)).fetchone()
         where = f"на доску «{target_board['name']}»" if target_board else "на другую доску"
@@ -2391,8 +2529,14 @@ def move_task(task_id):
         target = db.execute("SELECT name FROM columns WHERE id=?", (new_column_id,)).fetchone()
         where = f"в «{target['name']}»" if target else "в другую колонку"
         log_event(old_board_id, "task_moved", f"Задача «{task['title']}» перенесена {where}")
+    recurring_task_id = None
+    if target_column["is_done_state"] and old_column and not old_column["is_done_state"]:
+        recurring_task_id = create_next_recurring_task(db, task_id, old_column_id)
     db.commit()
-    return jsonify({"ok": True})
+    result = {"ok": True}
+    if recurring_task_id:
+        result["recurring_task_id"] = recurring_task_id
+    return jsonify(result)
 
 
 @app.route("/api/tasks/bulk-move", methods=["POST"])
@@ -2432,7 +2576,7 @@ def bulk_move_tasks():
 
     if target_column_id:
         column = db.execute(
-            "SELECT id FROM columns WHERE id=? AND board_id=?",
+            "SELECT id, is_done_state FROM columns WHERE id=? AND board_id=?",
             (target_column_id, target_board_id),
         ).fetchone()
         if not column:
@@ -2486,12 +2630,15 @@ def bulk_move_tasks():
         if row:
             src_col_names[col_id] = row["name"]
 
+    move_targets = []
+    target_column_by_id = {column["id"]: column for column in target_columns}
     for task in all_tasks:
         if target_column_id:
             dest_col = target_column_id
         else:
             col_name = src_col_names.get(task["column_id"])
             dest_col = col_map.get(col_name, fallback_col_id) if col_name else fallback_col_id
+        move_targets.append((task, dest_col))
         db.execute(
             "UPDATE tasks SET board_id=?, column_id=?, updated_at=? WHERE id=?",
             (target_board_id, dest_col, now_iso(), task["id"]),
@@ -2513,9 +2660,35 @@ def bulk_move_tasks():
         for i, t in enumerate(col_tasks):
             db.execute("UPDATE tasks SET position=? WHERE id=?", (i, t["id"]))
 
+    source_column_states = {
+        column["id"]: column["is_done_state"]
+        for column in db.execute(
+            "SELECT id, is_done_state FROM columns WHERE board_id=?",
+            (source_board_id,),
+        ).fetchall()
+    }
+    recurring_created = 0
+    for task, dest_col in move_targets:
+        target_state = target_column_by_id.get(dest_col)
+        if (
+            target_state
+            and target_state["is_done_state"]
+            and not source_column_states.get(task["column_id"], False)
+        ):
+            recurring_created += bool(
+                create_next_recurring_task(db, task["id"], task["column_id"])
+            )
+
     db.commit()
 
-    return jsonify({"moved": len(task_ids), "tag": tag, "target_board_id": target_board_id})
+    result = {
+        "moved": len(task_ids),
+        "tag": tag,
+        "target_board_id": target_board_id,
+    }
+    if recurring_created:
+        result["recurring_created"] = recurring_created
+    return jsonify(result)
 
 
 # ============================================================
