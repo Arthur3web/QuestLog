@@ -62,6 +62,14 @@ export function renderCard(task, { draggable = true } = {}) {
   const priorityHtml = bars
     ? `<span class="priority-bars priority-${task.priority}" title="Приоритет: ${PRIORITY_LABEL[task.priority] || task.priority}">${"<i></i>".repeat(bars)}</span>`
     : "";
+  const recurrenceNames = {
+    daily: "Ежедневно",
+    weekly: "Еженедельно",
+    monthly: "Ежемесячно",
+  };
+  const recurrenceHtml = recurrenceNames[task.recurrence]
+    ? `<span class="mini-meta card-recurrence" role="img" title="Повторяется: ${recurrenceNames[task.recurrence]}" aria-label="Повторяется: ${recurrenceNames[task.recurrence]}">↻</span>`
+    : "";
   // Срок — компактно «до 18.09», у завершённых задач (Done/Cancelled)
   // скрываем: закрытая задача уже не «горит» и не «просрочена».
   const duePart = task.due_date && !taskDone
@@ -74,6 +82,7 @@ export function renderCard(task, { draggable = true } = {}) {
     ${duePart}
     <div class="card-footer">
       <div class="card-meta">
+        ${recurrenceHtml}
         ${task.subtasks_total ? `<span class="mini-meta${task.subtasks_done === task.subtasks_total ? " all-done" : ""}" title="Подзадачи: ${task.subtasks_done} из ${task.subtasks_total}">${ICONS.subtasks}<span>${task.subtasks_done}/${task.subtasks_total}</span></span>` : ""}
         ${task.comments_count ? `<span class="mini-meta" title="Комментарии: ${task.comments_count}">${ICONS.comment}<span>${task.comments_count}</span></span>` : ""}
         ${task.attachments_count ? `<span class="mini-meta" title="Вложения: ${task.attachments_count}">${ICONS.attachment}<span>${task.attachments_count}</span></span>` : ""}

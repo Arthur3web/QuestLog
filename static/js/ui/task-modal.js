@@ -31,6 +31,8 @@ let taskSaved = false;
 let creatingNew = false;
 // Дефолты полей формы в режиме создания (колонка, срок из календаря и т.п.)
 let createDefaults = null;
+let createSubtasks = [];
+let taskTemplates = [];
 
 // ------------------------------------------------------------
 // Модалка задачи
@@ -83,6 +85,8 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   renderComments(task.comments);
   renderTimeTracking(task);
   renderDependencies(task);
+  byId("tm-template-section").hidden = true;
+  byId("tm-save-template").hidden = false;
 
   byId("tm-subtask-input").value = "";
   updateSubtaskAddState();
@@ -144,6 +148,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   if (!currentUserId && state.users.length) setCurrentUserId(state.users[0].id);
   const col = state.columns.find(c => !c.is_done_state) || state.columns[0];
   createDefaults = { column_id: col ? String(col.id) : "", dueDate };
+  createSubtasks = [];
 
   const titleInput = byId("tm-title");
   titleInput.value = "";
@@ -154,6 +159,8 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   byId("tm-recurrence").value = "none";
   byId("tm-tags").value = "";
   byId("tm-description").value = "";
+  byId("tm-template-select").value = "";
+  byId("tm-template-info").textContent = "";
   renderTagPresets([]);
 
   const columnSel = byId("tm-column");
@@ -164,6 +171,9 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   assigneeSel.innerHTML = `<option value="">Без исполнителя</option>` +
     state.users.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
   assigneeSel.value = currentUserId || "";
+  byId("tm-template-section").hidden = false;
+  byId("tm-save-template").hidden = true;
+  await loadTaskTemplates();
 
   // Снапшот пустой формы: «Создать» активна, когда название непустое
   // (даже если всё совпадает с дефолтами).
@@ -193,6 +203,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
     clearTimerTicker();
     clearOpenTask();
     createDefaults = null;
+    createSubtasks = [];
   });
 
   byId("tm-heading").textContent = "Новая задача";
@@ -219,6 +230,98 @@ export function autoGrowDescription() {
   ta.style.height = "auto";
   ta.style.height = ta.scrollHeight + "px";
   ta.style.overflowY = "hidden";
+}
+
+async function loadTaskTemplates() {
+  try {
+    taskTemplates = await API.get(`/api/boards/${currentBoardId}/task-templates`);
+  } catch (error) {
+    taskTemplates = [];
+    showToast(`Не удалось загрузить шаблоны: ${error.message}`);
+  }
+  renderTaskTemplates();
+}
+
+function renderTaskTemplates() {
+  const select = byId("tm-template-select");
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = taskTemplates.length
+    ? "Выберите шаблон…"
+    : "Шаблонов пока нет";
+  select.appendChild(placeholder);
+  taskTemplates.forEach(template => {
+    const option = document.createElement("option");
+    option.value = template.id;
+    option.textContent = template.name;
+    select.appendChild(option);
+  });
+  updateTaskTemplateControls();
+}
+
+function updateTaskTemplateControls() {
+  const templateId = Number(byId("tm-template-select").value);
+  const template = taskTemplates.find(item => item.id === templateId);
+  byId("tm-template-apply").disabled = !template;
+  byId("tm-template-delete").disabled = !template;
+  byId("tm-template-info").textContent = template && template.subtasks.length
+    ? `Будут добавлены подзадачи: ${template.subtasks.length}`
+    : "";
+}
+
+function applyTaskTemplate() {
+  const templateId = Number(byId("tm-template-select").value);
+  const template = taskTemplates.find(item => item.id === templateId);
+  if (!template) return;
+  byId("tm-title").value = template.title;
+  byId("tm-title").classList.remove("tm-invalid");
+  byId("tm-title-hint").hidden = true;
+  byId("tm-description").value = template.description;
+  byId("tm-priority").value = template.priority;
+  byId("tm-assignee").value = template.assignee_id
+    && state.users.some(user => user.id === template.assignee_id)
+    ? String(template.assignee_id)
+    : "";
+  byId("tm-tags").value = template.tags.join(", ");
+  byId("tm-recurrence").value = template.recurrence;
+  createSubtasks = [...template.subtasks];
+  renderTagPresets(template.tags);
+  autoGrowDescription();
+  updateSaveButtonState();
+}
+
+async function deleteSelectedTaskTemplate() {
+  const templateId = Number(byId("tm-template-select").value);
+  const template = taskTemplates.find(item => item.id === templateId);
+  if (!template) return;
+  const confirmed = await confirmDialog(
+    `Удалить шаблон «${template.name}»?`,
+    { title: "Удалить шаблон" }
+  );
+  if (!confirmed) return;
+  try {
+    await API.del(`/api/task-templates/${template.id}`);
+    taskTemplates = taskTemplates.filter(item => item.id !== template.id);
+    renderTaskTemplates();
+    showToast("Шаблон удалён");
+  } catch (error) {
+    showToast(`Не удалось удалить шаблон: ${error.message}`);
+  }
+}
+
+async function saveOpenTaskAsTemplate() {
+  if (!openTaskId || creatingNew) return;
+  if (isTaskFormDirty()) {
+    showToast("Сначала сохраните изменения задачи, затем создайте шаблон");
+    return;
+  }
+  try {
+    await API.post(`/api/tasks/${openTaskId}/template`, {});
+    showToast("Шаблон сохранён для этой доски");
+  } catch (error) {
+    showToast(`Не удалось сохранить шаблон: ${error.message}`);
+  }
 }
 
 // ------------------------------------------------------------
@@ -853,6 +956,7 @@ export async function saveOpenTaskFromModal() {
         due_date: form.due_date,
         recurrence: form.recurrence,
         tags: form.tags.split(",").map(s => s.trim()).filter(Boolean),
+        subtasks: createSubtasks,
       });
     } catch (e) {
       showToast("Не удалось создать задачу. Подробности — в консоли (F12).");
@@ -861,6 +965,7 @@ export async function saveOpenTaskFromModal() {
     }
     creatingNew = false;
     createDefaults = null;
+    createSubtasks = [];
     await loadState();
     closeOverlay(byId("task-modal"));
     return;
@@ -941,6 +1046,10 @@ export function bindTaskModal() {
 
   byId("tm-save-btn").addEventListener("click", saveOpenTaskFromModal);
   byId("tm-delete").addEventListener("click", deleteOpenTask);
+  byId("tm-save-template").addEventListener("click", saveOpenTaskAsTemplate);
+  byId("tm-template-select").addEventListener("change", updateTaskTemplateControls);
+  byId("tm-template-apply").addEventListener("click", applyTaskTemplate);
+  byId("tm-template-delete").addEventListener("click", deleteSelectedTaskTemplate);
   byId("tm-dependency-add").addEventListener("click", addDependencyFromModal);
 
   // Подзадачи

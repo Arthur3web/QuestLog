@@ -363,6 +363,20 @@
       <button class="modal-close" data-close title="Закрыть"><span data-icon="close"></span></button>
     </div>
     <div class="modal-body">
+      <section id="tm-template-section" class="tm-template-section" hidden>
+        <label class="tm-field">
+          <span>Создать из шаблона</span>
+          <select id="tm-template-select">
+            <option value="">Выберите шаблон…</option>
+          </select>
+        </label>
+        <div class="template-actions">
+          <button id="tm-template-apply" class="btn-secondary" type="button" disabled>Применить</button>
+          <button id="tm-template-delete" class="btn-secondary" type="button" disabled>Удалить шаблон</button>
+        </div>
+        <span id="tm-template-info" class="hint-text"></span>
+      </section>
+
       <div class="tm-title-wrap">
         <input id="tm-title" class="tm-title-input" placeholder="Название задачи" autocomplete="off">
         <!-- Появляется вместе с красной рамкой валидации (task-modal.js) -->
@@ -473,6 +487,7 @@
       <button id="tm-delete" class="btn-danger" title="Удалить задачу"><span data-icon="trash"></span> Удалить</button>
       <div class="footer-actions">
         <span id="tm-saved-hint" class="saved-hint"></span>
+        <button id="tm-save-template" class="btn-secondary" type="button" hidden>Сохранить как шаблон</button>
         <button id="tm-cancel-btn" class="btn-secondary" data-close>Отмена</button>
         <button id="tm-save-btn" class="btn-primary">Сохранить</button>
       </div>

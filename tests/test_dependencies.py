@@ -194,6 +194,8 @@ def test_restore_migrates_a_backup_without_dependency_table(client, tmp_path, bo
     archive_path = tmp_path / "legacy.zip"
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("DROP TABLE task_dependencies")
+        conn.execute("DROP TABLE task_template_subtasks")
+        conn.execute("DROP TABLE task_templates")
         conn.execute("DROP TABLE recurring_task_links")
         conn.execute("ALTER TABLE tasks DROP COLUMN recurrence_day")
         conn.execute("ALTER TABLE tasks DROP COLUMN recurrence")
@@ -218,3 +220,4 @@ def test_restore_migrates_a_backup_without_dependency_table(client, tmp_path, bo
     details = client.get(f"/api/tasks/{task['id']}").get_json()
     assert details["dependencies"] == {"blocked_by": [], "blocks": []}
     assert details["recurrence"] == "none"
+    assert client.get(f"/api/boards/{board_id}/task-templates").get_json() == []

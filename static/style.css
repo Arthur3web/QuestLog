@@ -1047,6 +1047,19 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
    показывать. Кнопка «Удалить» прячется через visibility, чтобы кластер
    «Отмена/Создать» не прыгал влево на её место. */
 .tm-section { margin-top: 22px; }
+.tm-template-section {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: var(--border-width) solid var(--border-soft);
+  background: var(--surface-sunken);
+}
+.tm-template-section[hidden], #tm-save-template[hidden] { display: none; }
+.template-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.tm-template-section .hint-text { display: block; margin-top: 6px; }
 .tm-section h3 {
   font-family: var(--font-display);
   font-size: 14px;

@@ -310,6 +310,27 @@ def migrate_db(conn):
             next_task_id INTEGER UNIQUE REFERENCES tasks(id) ON DELETE SET NULL,
             created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS task_templates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            name TEXT NOT NULL COLLATE NOCASE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            priority TEXT NOT NULL DEFAULT 'normal',
+            assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            tags TEXT NOT NULL DEFAULT '',
+            recurrence TEXT NOT NULL DEFAULT 'none',
+            recurrence_day INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (board_id, name)
+        );
+        CREATE TABLE IF NOT EXISTS task_template_subtasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            template_id INTEGER NOT NULL REFERENCES task_templates(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            position INTEGER NOT NULL
+        );
         """
     )
 
@@ -2135,6 +2156,12 @@ def create_task():
         if recurrence == "monthly" and due_date
         else None
     )
+    raw_subtasks = data.get("subtasks", [])
+    if not isinstance(raw_subtasks, list) or any(
+        not isinstance(title, str) for title in raw_subtasks
+    ):
+        return jsonify({"error": "subtasks должен быть списком названий"}), 400
+    subtask_titles = [title.strip() for title in raw_subtasks if title.strip()]
 
     db = get_db()
     column = db.execute(
@@ -2158,11 +2185,110 @@ def create_task():
             tags, due_date, recurrence, recurrence_day, max_pos + 1, ts, ts,
         ),
     )
+    for position, subtask_title in enumerate(subtask_titles):
+        db.execute(
+            """
+            INSERT INTO subtasks (task_id, title, done, position, created_at)
+            VALUES (?, ?, 0, ?, ?)
+            """,
+            (cur.lastrowid, subtask_title, position, ts),
+        )
     db.commit()
     row = db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone()
     log_event(board_id, "task_created", f"Задача «{title}» создана")
     db.commit()
     return jsonify(task_dict(row)), 201
+
+
+@app.route("/api/boards/<int:board_id>/task-templates")
+def list_task_templates(board_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM boards WHERE id=?", (board_id,)).fetchone():
+        abort(404)
+    templates = db.execute(
+        "SELECT * FROM task_templates WHERE board_id=? ORDER BY name COLLATE NOCASE, id",
+        (board_id,),
+    ).fetchall()
+    result = []
+    for template in templates:
+        item = dict(template)
+        item["tags"] = [tag for tag in template["tags"].split(",") if tag]
+        item["subtasks"] = [
+            subtask["title"]
+            for subtask in db.execute(
+                """
+                SELECT title FROM task_template_subtasks
+                WHERE template_id=? ORDER BY position, id
+                """,
+                (template["id"],),
+            ).fetchall()
+        ]
+        result.append(item)
+    return jsonify(result)
+
+
+@app.route("/api/tasks/<int:task_id>/template", methods=["POST"])
+def save_task_template(task_id):
+    db = get_db()
+    task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if not task:
+        abort(404)
+    timestamp = now_iso()
+    db.execute(
+        """
+        INSERT INTO task_templates (
+            board_id, name, title, description, priority, assignee_id, tags,
+            recurrence, recurrence_day, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(board_id, name) DO UPDATE SET
+            title=excluded.title,
+            description=excluded.description,
+            priority=excluded.priority,
+            assignee_id=excluded.assignee_id,
+            tags=excluded.tags,
+            recurrence=excluded.recurrence,
+            recurrence_day=excluded.recurrence_day,
+            updated_at=excluded.updated_at
+        """,
+        (
+            task["board_id"], task["title"], task["title"], task["description"],
+            task["priority"], task["assignee_id"], task["tags"], task["recurrence"],
+            task["recurrence_day"], timestamp, timestamp,
+        ),
+    )
+    template = db.execute(
+        "SELECT id FROM task_templates WHERE board_id=? AND name=?",
+        (task["board_id"], task["title"]),
+    ).fetchone()
+    db.execute(
+        "DELETE FROM task_template_subtasks WHERE template_id=?",
+        (template["id"],),
+    )
+    subtasks = db.execute(
+        "SELECT title, position FROM subtasks WHERE task_id=? ORDER BY position, id",
+        (task_id,),
+    ).fetchall()
+    for subtask in subtasks:
+        db.execute(
+            """
+            INSERT INTO task_template_subtasks (template_id, title, position)
+            VALUES (?, ?, ?)
+            """,
+            (template["id"], subtask["title"], subtask["position"]),
+        )
+    db.commit()
+    return jsonify({"id": template["id"], "name": task["title"]}), 201
+
+
+@app.route("/api/task-templates/<int:template_id>", methods=["DELETE"])
+def delete_task_template(template_id):
+    db = get_db()
+    deleted = db.execute("DELETE FROM task_templates WHERE id=?", (template_id,))
+    if not deleted.rowcount:
+        return jsonify({"error": "Шаблон не найден"}), 404
+    db.commit()
+    return jsonify({"ok": True})
 
 
 def create_next_recurring_task(db, task_id, source_column_id):
