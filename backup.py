@@ -259,6 +259,7 @@ def restore_backup(
     attachments_dir: str | Path,
     documents_dir: str | Path,
     backup_dir: str | Path,
+    database_migration=None,
 ) -> None:
     """Validate and restore all backup contents, preserving rollback data."""
     app_dir = Path(db_path).parent
@@ -308,6 +309,8 @@ def restore_backup(
 
                 with sqlite3.connect(str(snapshot)) as source:
                     source.backup(live_db)
+                if database_migration is not None:
+                    database_migration(live_db)
                 live_db.commit()
             except Exception:
                 try:

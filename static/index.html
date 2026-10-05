@@ -405,6 +405,15 @@
         <textarea id="tm-description" rows="2" placeholder="Подробности задачи…"></textarea>
       </label>
 
+      <section class="tm-section" id="tm-dependencies-section">
+        <h3>Зависимости</h3>
+        <div class="dependency-composer">
+          <select id="tm-dependency-select" aria-label="Задача, от которой зависит эта задача"></select>
+          <button id="tm-dependency-add" class="btn-secondary" type="button">+ добавить</button>
+        </div>
+        <div id="tm-dependencies" class="dependency-list"></div>
+      </section>
+
       <section class="tm-section" id="tm-time-section">
         <div class="tm-section-head">
           <h3>Время</h3>

@@ -266,9 +266,23 @@ def _ensure_column(conn, table, column, ddl):
 
 def migrate_db(conn):
     """Приводит схему к текущему виду: доска становится проектом."""
+    conn.row_factory = sqlite3.Row
     _ensure_column(conn, "boards", "description", "description TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "boards", "docs_public", "docs_public INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "boards", "public_token", "public_token TEXT")
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS task_dependencies (
+            blocked_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            blocker_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (blocked_task_id, blocker_task_id),
+            CHECK (blocked_task_id != blocker_task_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_dependencies_blocker
+            ON task_dependencies(blocker_task_id, blocked_task_id);
+        """
+    )
 
 
 # ============================================================
@@ -753,7 +767,14 @@ def restore_backup_api():
     elif not uploaded.filename:
         return jsonify({"error": "Выберите файл резервной копии"}), 400
     try:
-        restore_backup(uploaded, DB_PATH, ATTACH_DIR, DOC_DIR, BACKUP_DIR)
+        restore_backup(
+            uploaded,
+            DB_PATH,
+            ATTACH_DIR,
+            DOC_DIR,
+            BACKUP_DIR,
+            database_migration=migrate_db,
+        )
     except (ValueError, zipfile.BadZipFile, sqlite3.DatabaseError, EOFError) as exc:
         return jsonify({"error": str(exc)}), 400
     except OSError:
@@ -2125,11 +2146,114 @@ def get_task(task_id):
     time_total = sum(e["duration_seconds"] for e in time_entries)
     time_running = any(e["stopped_at"] is None for e in time_entries)
     result = task_dict(row, len(comments), len(attachments), len(subtasks), done_count, time_total, time_running)
+    result["dependencies"] = {
+        "blocked_by": [
+            dict(dependency)
+            for dependency in db.execute(
+                """
+                SELECT t.id, t.title, c.name AS column_name
+                FROM task_dependencies d
+                JOIN tasks t ON t.id = d.blocker_task_id
+                JOIN columns c ON c.id = t.column_id
+                WHERE d.blocked_task_id = ?
+                ORDER BY t.title COLLATE NOCASE, t.id
+                """,
+                (task_id,),
+            ).fetchall()
+        ],
+        "blocks": [
+            dict(dependency)
+            for dependency in db.execute(
+                """
+                SELECT t.id, t.title, c.name AS column_name
+                FROM task_dependencies d
+                JOIN tasks t ON t.id = d.blocked_task_id
+                JOIN columns c ON c.id = t.column_id
+                WHERE d.blocker_task_id = ?
+                ORDER BY t.title COLLATE NOCASE, t.id
+                """,
+                (task_id,),
+            ).fetchall()
+        ],
+    }
     result["comments"] = [comment_dict(c) for c in comments]
     result["attachments"] = [attachment_dict(a) for a in attachments]
     result["subtasks"] = [subtask_dict(s) for s in subtasks]
     result["time_entries"] = [time_entry_dict(e) for e in time_entries]
     return jsonify(result)
+
+
+@app.route("/api/tasks/<int:task_id>/dependencies", methods=["POST"])
+def add_task_dependency(task_id):
+    data = request.get_json(force=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Ожидался объект с blocker_task_id"}), 400
+    blocker_task_id = data.get("blocker_task_id")
+    if isinstance(blocker_task_id, bool) or not isinstance(blocker_task_id, int):
+        return jsonify({"error": "blocker_task_id должен быть целым числом"}), 400
+
+    db = get_db()
+    task = db.execute("SELECT id, board_id FROM tasks WHERE id=?", (task_id,)).fetchone()
+    blocker = db.execute(
+        "SELECT id, board_id FROM tasks WHERE id=?", (blocker_task_id,)
+    ).fetchone()
+    if not task or not blocker:
+        return jsonify({"error": "Задача не найдена"}), 404
+    if task_id == blocker_task_id:
+        return jsonify({"error": "Задача не может зависеть от самой себя"}), 400
+    if task["board_id"] != blocker["board_id"]:
+        return jsonify({"error": "Связывать можно только задачи одной доски"}), 400
+    if db.execute(
+        "SELECT 1 FROM task_dependencies WHERE blocked_task_id=? AND blocker_task_id=?",
+        (task_id, blocker_task_id),
+    ).fetchone():
+        return jsonify({"error": "Такая зависимость уже существует"}), 409
+
+    creates_cycle = db.execute(
+        """
+        WITH RECURSIVE upstream(task_id) AS (
+            SELECT blocker_task_id
+            FROM task_dependencies
+            WHERE blocked_task_id = ?
+            UNION
+            SELECT d.blocker_task_id
+            FROM task_dependencies d
+            JOIN upstream u ON d.blocked_task_id = u.task_id
+        )
+        SELECT 1 FROM upstream WHERE task_id = ? LIMIT 1
+        """,
+        (blocker_task_id, task_id),
+    ).fetchone()
+    if creates_cycle:
+        return jsonify({"error": "Зависимость создаст цикл"}), 400
+
+    db.execute(
+        """
+        INSERT INTO task_dependencies (blocked_task_id, blocker_task_id, created_at)
+        VALUES (?, ?, ?)
+        """,
+        (task_id, blocker_task_id, now_iso()),
+    )
+    db.commit()
+    return jsonify({"ok": True}), 201
+
+
+@app.route(
+    "/api/tasks/<int:task_id>/dependencies/<int:blocker_task_id>",
+    methods=["DELETE"],
+)
+def delete_task_dependency(task_id, blocker_task_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
+        abort(404)
+    deleted = db.execute(
+        "DELETE FROM task_dependencies WHERE blocked_task_id=? AND blocker_task_id=?",
+        (task_id, blocker_task_id),
+    )
+    if not deleted.rowcount:
+        return jsonify({"error": "Зависимость не найдена"}), 404
+    db.commit()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/tasks/<int:task_id>", methods=["PUT"])
@@ -2219,6 +2343,16 @@ def move_task(task_id):
     old_column_id = task["column_id"]
     old_board_id = task["board_id"]
     new_board_id = target_column["board_id"]
+    if old_board_id != new_board_id and db.execute(
+        """
+        SELECT 1 FROM task_dependencies
+        WHERE blocked_task_id=? OR blocker_task_id=? LIMIT 1
+        """,
+        (task_id, task_id),
+    ).fetchone():
+        return jsonify({
+            "error": "Сначала удалите зависимости задачи, прежде чем переносить её на другую доску"
+        }), 400
 
     # Pull ordered id list of the destination column, excluding the moving task
     dest_tasks = [
@@ -2324,6 +2458,26 @@ def bulk_move_tasks():
         ).fetchall()
 
     task_ids = [r["id"] for r in all_tasks]
+    moved_ids = set(task_ids)
+    if source_board_id != target_board_id and moved_ids:
+        dependencies = db.execute(
+            """
+            SELECT d.blocked_task_id, d.blocker_task_id
+            FROM task_dependencies d
+            JOIN tasks t ON t.id = d.blocked_task_id
+            WHERE t.board_id = ?
+            """,
+            (source_board_id,),
+        ).fetchall()
+        if any(
+            (dependency["blocked_task_id"] in moved_ids)
+            != (dependency["blocker_task_id"] in moved_ids)
+            for dependency in dependencies
+        ):
+            return jsonify({
+                "error": "Нельзя переносить связанные задачи по отдельности на другую доску"
+            }), 400
+
     source_columns = sorted(set(r["column_id"] for r in all_tasks))
 
     src_col_names = {}

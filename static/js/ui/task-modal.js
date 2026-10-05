@@ -80,6 +80,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   renderAttachments(task.attachments);
   renderComments(task.comments);
   renderTimeTracking(task);
+  renderDependencies(task);
 
   byId("tm-subtask-input").value = "";
   updateSubtaskAddState();
@@ -87,7 +88,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
   // В режиме редактирования все секции и «Удалить» всегда видимы
   // (в т.ч. «Время», скрытая в форме создания),
   // а нижняя кнопка снова называется «Закрыть».
-  for (const id of ["tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
+  for (const id of ["tm-dependencies-section", "tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
     byId(id).style.display = "";
   }
   byId("tm-delete").style.visibility = "";
@@ -176,7 +177,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
 
   // Секции с контентом задачи в форме создания не нужны:
   // им пока нечего показывать.
-  for (const id of ["tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
+  for (const id of ["tm-dependencies-section", "tm-subtasks-section", "tm-attachments-section", "tm-comments-section", "tm-time-section"]) {
     byId(id).style.display = "none";
   }
   byId("tm-delete").style.visibility = "hidden";
@@ -336,6 +337,102 @@ function renderSubtasks(subtasks) {
     // scrollHeight = 0, и textarea осталась бы высотой в одну строку.
     autosizeSubtaskField(titleInput);
   });
+}
+
+function renderDependencies(task) {
+  const picker = byId("tm-dependency-select");
+  const list = byId("tm-dependencies");
+  const dependencies = task.dependencies || { blocked_by: [], blocks: [] };
+  const linkedIds = new Set(dependencies.blocked_by.map(item => item.id));
+  const candidates = state.columns.flatMap(column =>
+    column.tasks
+      .filter(candidate => candidate.id !== task.id && candidate.board_id === task.board_id)
+      .map(candidate => ({ ...candidate, column_name: column.name }))
+  );
+
+  picker.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = candidates.length ? "Выберите задачу…" : "На доске нет других задач";
+  picker.appendChild(placeholder);
+  candidates.forEach(candidate => {
+    const option = document.createElement("option");
+    option.value = candidate.id;
+    option.textContent = `${candidate.title} — ${candidate.column_name}`;
+    option.disabled = linkedIds.has(candidate.id);
+    picker.appendChild(option);
+  });
+  byId("tm-dependency-add").disabled = candidates.length === 0;
+
+  list.replaceChildren();
+  const groups = [
+    { title: "Зависит от", tasks: dependencies.blocked_by, relationTaskId: item => task.id, blockerId: item => item.id },
+    { title: "Блокирует", tasks: dependencies.blocks, relationTaskId: item => item.id, blockerId: () => task.id },
+  ];
+  let hasRelations = false;
+  groups.forEach(group => {
+    if (!group.tasks.length) return;
+    hasRelations = true;
+    const section = document.createElement("div");
+    section.className = "dependency-group";
+    const heading = document.createElement("strong");
+    heading.textContent = group.title;
+    section.appendChild(heading);
+    group.tasks.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "dependency-item";
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "dependency-task-link";
+      openButton.textContent = `${item.title} — ${item.column_name}`;
+      openButton.addEventListener("click", () => {
+        openTaskModal(item.id).catch(error => showToast(error.message || "Не удалось открыть задачу"));
+      });
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "remove-btn";
+      removeButton.title = "Удалить зависимость";
+      removeButton.setAttribute("aria-label", `Удалить зависимость: ${item.title}`);
+      removeButton.innerHTML = ICONS.close;
+      removeButton.addEventListener("click", async () => {
+        try {
+          await API.del(
+            `/api/tasks/${group.relationTaskId(item)}/dependencies/${group.blockerId(item)}`
+          );
+          const updatedTask = await API.get(`/api/tasks/${openTaskId}`);
+          renderDependencies(updatedTask);
+          await loadState();
+        } catch (error) {
+          showToast(error.message || "Не удалось удалить зависимость");
+        }
+      });
+      row.append(openButton, removeButton);
+      section.appendChild(row);
+    });
+    list.appendChild(section);
+  });
+  if (!hasRelations) {
+    const empty = document.createElement("span");
+    empty.className = "hint-text";
+    empty.textContent = "Зависимостей пока нет.";
+    list.appendChild(empty);
+  }
+}
+
+async function addDependencyFromModal() {
+  if (!openTaskId) return;
+  const blockerTaskId = Number(byId("tm-dependency-select").value);
+  if (!Number.isInteger(blockerTaskId) || blockerTaskId <= 0) return;
+  try {
+    await API.post(`/api/tasks/${openTaskId}/dependencies`, {
+      blocker_task_id: blockerTaskId,
+    });
+    const task = await API.get(`/api/tasks/${openTaskId}`);
+    renderDependencies(task);
+    await loadState();
+  } catch (error) {
+    showToast(error.message || "Не удалось добавить зависимость");
+  }
 }
 
 export async function addSubtaskFromModal() {
@@ -833,6 +930,7 @@ export function bindTaskModal() {
 
   byId("tm-save-btn").addEventListener("click", saveOpenTaskFromModal);
   byId("tm-delete").addEventListener("click", deleteOpenTask);
+  byId("tm-dependency-add").addEventListener("click", addDependencyFromModal);
 
   // Подзадачи
   byId("tm-subtask-add").addEventListener("click", addSubtaskFromModal);

@@ -1056,6 +1056,47 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   margin: 0 0 10px;
 }
 
+.dependency-composer {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.dependency-composer select { flex: 1; min-width: 0; }
+.dependency-list, .dependency-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.dependency-group + .dependency-group { margin-top: 10px; }
+.dependency-group > strong {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dependency-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--surface-sunken);
+  border: var(--border-width) solid var(--border-soft);
+}
+.dependency-task-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dependency-task-link:hover { color: var(--accent); }
+
 .attachment-list, .comment-list {
   display: flex;
   flex-direction: column;
