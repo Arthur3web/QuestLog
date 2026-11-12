@@ -330,58 +330,6 @@ def test_inline_preview_only_for_pdf(client, board):
 
 
 # ------------------------------------------------------------
-# Архив документации
-# ------------------------------------------------------------
-def test_archive_contains_description_updates_and_files(client, board):
-    board_id, _ = board
-    client.put(f"/api/boards/{board_id}", json={"description": "Цель проекта"})
-    client.post(
-        f"/api/boards/{board_id}/updates",
-        json={"title": "Релиз 1.0", "text": "Выкатили", "entry_date": "2026-04-01"},
-    )
-    upload_doc(client, board_id, "смета.txt", b"summa")
-
-    res = client.get(f"/api/boards/{board_id}/documents/archive")
-    assert res.status_code == 200
-    assert res.headers["Content-Type"].startswith("application/zip")
-    assert "attachment" in res.headers["Content-Disposition"]
-
-    with zipfile.ZipFile(io.BytesIO(res.data)) as archive:
-        names = archive.namelist()
-        assert set(names) == {"описание.txt", "обновления.md", "документы/смета.txt"}
-        assert archive.read("описание.txt").decode("utf-8") == "Цель проекта"
-        changelog = archive.read("обновления.md").decode("utf-8")
-        assert "2026-04-01 — Релиз 1.0" in changelog
-        assert archive.read("документы/смета.txt") == b"summa"
-
-
-def test_archive_of_empty_project_is_still_valid(client, board):
-    board_id, _ = board
-    with zipfile.ZipFile(io.BytesIO(client.get(f"/api/boards/{board_id}/documents/archive").data)) as z:
-        assert z.namelist() == ["описание.txt", "обновления.md"]
-
-
-def test_archive_dedupes_equal_names_and_escapes_paths(client, board):
-    board_id, _ = board
-    upload_doc(client, board_id, "отчёт.txt", b"first")
-    second = upload_doc(client, board_id, "отчёт.txt", b"second").get_json()
-
-    with zipfile.ZipFile(io.BytesIO(client.get(f"/api/boards/{board_id}/documents/archive").data)) as z:
-        names = z.namelist()
-    assert names.count("документы/отчёт.txt") == 1
-    assert len(names) == 4  # описание, обновления и два файла с разными именами
-
-    # Переименование в «путь» не должно вывести файл за пределы архива.
-    client.put(f"/api/project-documents/{second['id']}", json={"filename": "../побег.txt"})
-    with zipfile.ZipFile(io.BytesIO(client.get(f"/api/boards/{board_id}/documents/archive").data)) as z:
-        assert all(not n.startswith("..") and ".." not in n.split("/") for n in z.namelist())
-
-
-def test_archive_404_for_unknown_board(client):
-    assert client.get("/api/boards/999999/documents/archive").status_code == 404
-
-
-# ------------------------------------------------------------
 # Публичный доступ по ссылке
 # ------------------------------------------------------------
 def test_public_page_hidden_until_switch_is_on(client, board):
@@ -629,73 +577,6 @@ def test_event_author_survives_user_removal(client, board):
 # ------------------------------------------------------------
 # Досье проекта (отчёт)
 # ------------------------------------------------------------
-def test_report_counts_tasks_columns_and_time(client, board):
-    board_id, cols = board
-    for title in ("Первая", "Вторая"):
-        task = client.post(
-            f"/api/tasks",
-            json={"board_id": board_id, "column_id": cols["Бэклог"], "title": title},
-        ).get_json()
-        client.post(f"/api/tasks/{task['id']}/timer/start", json={"user_id": 1})
-        client.post(f"/api/tasks/{task['id']}/timer/stop")
-
-    report = client.get(f"/api/boards/{board_id}/report").get_json()
-    assert report["totals"]["tasks"] == 2
-    assert report["totals"]["done"] == 0
-    backlog = next(c for c in report["by_column"] if c["name"] == "Бэклог")
-    assert backlog["total"] == 2
-    assert report["by_assignee"][0]["tasks"] == 2
-    assert report["project"]["name"]
-
-
-def test_report_counts_done_by_done_columns(client, board):
-    board_id, cols = board
-    task = client.post(
-        f"/api/tasks",
-        json={"board_id": board_id, "column_id": cols["Бэклог"], "title": "Сделана"},
-    ).get_json()
-    client.post(f"/api/tasks/{task['id']}/move", json={"column_id": cols["Done"], "position": 0})
-
-    report = client.get(f"/api/boards/{board_id}/report").get_json()
-    assert report["totals"]["done"] == 1
-    assert report["totals"]["active"] == 0
-    done = next(c for c in report["by_column"] if c["name"] == "Done")
-    assert done["done"] is True and done["total"] == 1
-
-
-def test_report_groups_tags_and_priorities(client, board):
-    board_id, cols = board
-    for title, priority, tags in (
-        ("A", "high", ["Баг", "Работа"]),
-        ("B", "high", ["Баг"]),
-        ("C", "low", []),
-    ):
-        client.post(
-            f"/api/tasks",
-            json={
-                "board_id": board_id, "column_id": cols["Бэклог"],
-                "title": title, "priority": priority, "tags": tags,
-            },
-        )
-    report = client.get(f"/api/boards/{board_id}/report").get_json()
-    assert report["by_priority"]["high"] == 2
-    assert report["by_priority"]["low"] == 1
-    assert report["top_tags"][0] == {"tag": "Баг", "count": 2}
-
-
-def test_report_includes_description_updates_and_documents(client, board):
-    board_id, _ = board
-    client.put(f"/api/boards/{board_id}", json={"description": "Цель"})
-    client.post(f"/api/boards/{board_id}/updates", json={"title": "Релиз 1.0"})
-    upload_doc(client, board_id, "смета.txt", b"summa")
-
-    report = client.get(f"/api/boards/{board_id}/report").get_json()
-    assert report["totals"]["updates"] == 1
-    assert report["totals"]["documents"] == 1
-    assert report["totals"]["documents_size"] == 5
-    assert report["documents"][0]["filename"] == "смета.txt"
-
-
 def test_report_html_renders_and_escapes(client, board):
     board_id, cols = board
     client.put(
@@ -732,7 +613,6 @@ def test_report_html_escapes_task_titles(client, board):
 
 
 def test_report_404_for_unknown_board(client):
-    assert client.get("/api/boards/999999/report").status_code == 404
     assert client.get("/api/boards/999999/report.html").status_code == 404
 
 
@@ -879,56 +759,6 @@ def make_task(client, board_id, column_id, title, **fields):
         f"/api/tasks",
         json={"board_id": board_id, "column_id": column_id, "title": title, **fields},
     ).get_json()
-
-
-def test_report_lists_stuck_tasks(client, board):
-    """Зависшая — не завершённая и с одной из трёх причин."""
-    board_id, cols = board
-    client.post(f"/api/boards/{board_id}/updates", json={"title": "Релиз"})
-
-    someone = client.post("/api/users", json={"name": "Исполнитель"}).get_json()["id"]
-
-    make_task(client, board_id, cols["Todo"], "Без исполнителя")
-    make_task(
-        client, board_id, cols["Todo"], "Просроченная",
-        due_date="2020-01-01", assignee_id=someone,
-    )
-    # Есть исполнитель, нет срока, правка свежая — зависания нет.
-    make_task(client, board_id, cols["Todo"], "Живая", assignee_id=someone)
-    # Срок в будущем, но исполнителя нет — это тоже причина.
-    make_task(client, board_id, cols["Todo"], "Будущая", due_date="2999-01-01")
-
-    stuck = client.get(f"/api/boards/{board_id}/report").get_json()["stuck"]
-    titles = [t["title"] for t in stuck]
-    assert "Без исполнителя" in titles
-    assert "Просроченная" in titles
-    assert "Живая" not in titles, "задача без исполнителя, но созданная только что, не зависла"
-    assert "Будущая" in titles, "без исполнителя — тоже причина"
-
-    reasons = {t["title"]: t["reasons"] for t in stuck}
-    assert reasons["Без исполнителя"] == ["без исполнителя"]
-    assert "срок прошёл" in reasons["Просроченная"]
-    assert reasons["Просроченная"] == ["срок прошёл"]
-    stuck_with_owner = [t for t in stuck if t["title"] == "Просроченная"]
-    assert stuck_with_owner[0]["assignee"] == "Исполнитель"
-
-
-def test_stuck_excludes_done_and_counts_stale(client, board):
-    board_id, cols = board
-    done = make_task(client, board_id, cols["Todo"], "Закрытая", assignee_id=None)
-    client.post(f"/api/tasks/{done['id']}/move", json={"column_id": cols["Done"], "position": 0})
-    make_task(client, board_id, cols["Todo"], "Свежая", assignee_id=None)
-
-    # Отматываем время задачи назад — теперь она «без движения».
-    conn = sqlite3.connect(server.DB_PATH)
-    old = "2000-01-01T00:00:00"
-    conn.execute("UPDATE tasks SET updated_at=? WHERE id=(SELECT MAX(id) FROM tasks)", (old,))
-    conn.commit()
-    conn.close()
-
-    titles = [t["title"] for t in client.get(f"/api/boards/{board_id}/report").get_json()["stuck"]]
-    assert "Закрытая" not in titles, "задача в завершающей колонке зависшей быть не может"
-    assert "Свежая" in titles
 
 
 def test_dossier_contains_plain_task_list(client, board):

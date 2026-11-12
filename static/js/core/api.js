@@ -32,7 +32,15 @@ async function json(url, options) {
     // Сервер отдаёт ошибку как {"error": "..."}. В сыром теле JSON кириллица
     // экранирована (\u0414...), поэтому искать по нему причину бесполезно —
     // отдаём наружу именно текст ошибки.
-    const message = payload && payload.error ? payload.error : text;
+    const isHtml = /^\s*<!doctype html|^\s*<html[\s>]/i.test(text);
+    const rawMessage = payload && payload.error
+      ? payload.error
+      : isHtml || !text.trim()
+        ? `${res.status} ${res.statusText}`.trim()
+        : text.trim();
+    const message = rawMessage.length > 240
+      ? `${rawMessage.slice(0, 237)}…`
+      : rawMessage;
     const err = new Error(message);
     err.status = res.status;
     throw err;

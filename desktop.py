@@ -376,6 +376,12 @@ def run_ui(port, start_hidden):
     global window
     import webview
 
+    # Скачивание файлов в окне приложения по умолчанию выключено: WebView2
+    # молча игнорирует сохранение, и «Отдать досье», документы и вложения
+    # выглядят нерабочими кнопками. Настройку надо выставить до start().
+    if hasattr(webview, "settings"):
+        webview.settings["ALLOW_DOWNLOADS"] = True
+
     url = f"http://{HOST}:{port}/"
     window = webview.create_window(
         "QuestLog",

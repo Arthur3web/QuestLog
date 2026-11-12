@@ -28,16 +28,17 @@ export function renderCard(task, { draggable = true } = {}) {
   card.draggable = draggable && window.matchMedia("(pointer: fine)").matches;
   card.setAttribute("role", "button");
   card.setAttribute("tabindex", "0");
-  card.setAttribute("aria-label", `Открыть задачу: ${task.title}`);
   card.dataset.taskId = task.id;
 
+  // Теги всегда резервируем место (даже пустое), чтобы карточки
+  // были одинаковой высоты и доска выглядела ровнее.
   const tagsHtml = task.tags.length
     ? `<div class="card-tags">${task.tags.map((t) => `<span class="tag-chip">${escapeHtml(t)}</span>`).join("")}</div>`
-    : "";
+    : `<div class="card-tags card-tags--empty" aria-hidden="true"></div>`;
 
   const assignee = userById(task.assignee_id);
   const assigneeHtml = assignee
-    ? `<div class="avatar" style="width:18px;height:18px;font-size:9px;background:${assignee.color}" title="${escapeHtml(assignee.name)}">${initials(assignee.name)}</div>`
+    ? `<div class="avatar card-assignee" role="img" style="background:${assignee.color}" title="${escapeHtml(assignee.name)}" aria-label="Исполнитель: ${escapeHtml(assignee.name)}">${escapeHtml(initials(assignee.name))}</div>`
     : "";
 
   // Срок: просрочен — красный, сегодня/завтра — жёлтый, иначе нейтральный.
@@ -55,17 +56,29 @@ export function renderCard(task, { draggable = true } = {}) {
   // Время: на карточке показываем справа, если есть учтённое время
   // или идёт таймер — в футере, после распорки .spacer.
   const timeHtml = task.time_spent_seconds > 0 || task.timer_running
-    ? `<span class="card-time${task.timer_running ? " timer-running" : ""}" title="${escapeHtml(task.timer_running ? "Идёт таймер" : `Затрачено: ${formatDuration(task.time_spent_seconds)}`)}">${ICONS.timer}<span>${formatDurationShort(task.time_spent_seconds)}</span></span>`
+    ? `<span class="card-time${task.timer_running ? " timer-running" : ""}" role="img" aria-label="${escapeHtml(task.timer_running ? "Таймер запущен" : `Затрачено: ${formatDuration(task.time_spent_seconds)}`)}" title="${escapeHtml(task.timer_running ? "Идёт таймер" : `Затрачено: ${formatDuration(task.time_spent_seconds)}`)}">${ICONS.timer}<span>${formatDurationShort(task.time_spent_seconds)}</span></span>`
     : "";
 
-  // Приоритет — сигнальные штрихи слева у заголовка (кроме «Обычного»):
-  // число штрихов кодирует важность (3 = высокий, 1 = низкий), читается
-  // без знания цветового кода, цвет — второй канал. Значение в tooltip.
-  const PRIORITY_BARS = { high: 3, medium: 2, low: 1 };
-  const bars = PRIORITY_BARS[task.priority] || 0;
-  const priorityHtml = bars
-    ? `<span class="priority-bars priority-${task.priority}" title="Приоритет: ${PRIORITY_LABEL[task.priority] || task.priority}">${"<i></i>".repeat(bars)}</span>`
-    : "";
+  const priority = ["high", "medium", "normal", "low"].includes(task.priority)
+    ? task.priority
+    : "normal";
+  const priorityLabel = PRIORITY_LABEL[priority];
+  // Приоритет — угловая печать-штамп: наклонная плашка с уровнем в правом
+  // верхнем углу. Не занимает строку, не спорит с названием, но узнаётся
+  // сразу и выглядит как отметка на документе.
+  const priorityStamp = `<span class="card-stamp card-stamp--${priority}" aria-hidden="true">${escapeHtml(priorityLabel)}</span>`;
+  const columnName = state.columns.find(column => column.id === task.column_id)?.name;
+  const cardDetails = [
+    columnName && `Статус: ${columnName}`,
+    priority && `Приоритет: ${priorityLabel}`,
+    task.tags.length && `Теги: ${task.tags.join(", ")}`,
+    task.subtasks_total && `Подзадачи: ${task.subtasks_done} из ${task.subtasks_total}`,
+    task.comments_count && `Комментарии: ${task.comments_count}`,
+    task.attachments_count && `Вложения: ${task.attachments_count}`,
+    task.timer_running ? "Таймер запущен" : task.time_spent_seconds > 0 && `Учтено времени: ${formatDuration(task.time_spent_seconds)}`,
+    assignee && `Исполнитель: ${assignee.name}`,
+  ].filter(Boolean).join(". ");
+  card.setAttribute("aria-label", `Открыть задачу: ${task.title}${cardDetails ? `. ${cardDetails}` : ""}`);
   const recurrenceNames = {
     daily: "Ежедневно",
     weekly: "Еженедельно",
@@ -76,26 +89,32 @@ export function renderCard(task, { draggable = true } = {}) {
     : "";
   // Срок — компактно «до 18.09», у завершённых задач (Done/Cancelled)
   // скрываем: закрытая задача уже не «горит» и не «просрочена».
+  // Срок тоже всегда резервируем место, чтобы высота карточки
+  // не прыгала в зависимости от наличия даты.
   const duePart = task.due_date && !taskDone
     ? `<div class="card-due-row"><span class="card-due ${dueClass}">до ${formatDate(task.due_date)}</span></div>`
+    : `<div class="card-due-row card-due-row--empty" aria-hidden="true"></div>`;
+  const hasMeta = Boolean(recurrenceHtml || task.subtasks_total || task.comments_count || task.attachments_count);
+  const cardFooter = hasMeta || timeHtml || assigneeHtml
+    ? `
+      <div class="card-footer">
+        ${hasMeta ? `<div class="card-meta">
+          ${recurrenceHtml}
+          ${task.subtasks_total ? `<span class="mini-meta${task.subtasks_done === task.subtasks_total ? " all-done" : ""}" role="img" title="Подзадачи: ${task.subtasks_done} из ${task.subtasks_total}" aria-label="Подзадачи: ${task.subtasks_done} из ${task.subtasks_total}">${ICONS.subtasks}<span>${task.subtasks_done}/${task.subtasks_total}</span></span>` : ""}
+          ${task.comments_count ? `<span class="mini-meta" role="img" title="Комментарии: ${task.comments_count}" aria-label="Комментарии: ${task.comments_count}">${ICONS.comment}<span>${task.comments_count}</span></span>` : ""}
+          ${task.attachments_count ? `<span class="mini-meta" role="img" title="Вложения: ${task.attachments_count}" aria-label="Вложения: ${task.attachments_count}">${ICONS.attachment}<span>${task.attachments_count}</span></span>` : ""}
+        </div>` : ""}
+        ${timeHtml || assigneeHtml ? `<div class="card-side">${timeHtml}${assigneeHtml}</div>` : ""}
+      </div>
+    `
     : "";
 
   card.innerHTML = `
-    <div class="card-title">${priorityHtml}${escapeHtml(task.title)}</div>
+    ${priorityStamp}
+    <div class="card-title">${escapeHtml(task.title)}</div>
     ${tagsHtml}
     ${duePart}
-    <div class="card-footer">
-      <div class="card-meta">
-        ${recurrenceHtml}
-        ${task.subtasks_total ? `<span class="mini-meta${task.subtasks_done === task.subtasks_total ? " all-done" : ""}" title="Подзадачи: ${task.subtasks_done} из ${task.subtasks_total}">${ICONS.subtasks}<span>${task.subtasks_done}/${task.subtasks_total}</span></span>` : ""}
-        ${task.comments_count ? `<span class="mini-meta" title="Комментарии: ${task.comments_count}">${ICONS.comment}<span>${task.comments_count}</span></span>` : ""}
-        ${task.attachments_count ? `<span class="mini-meta" title="Вложения: ${task.attachments_count}">${ICONS.attachment}<span>${task.attachments_count}</span></span>` : ""}
-      </div>
-      <div class="card-side">
-        ${timeHtml}
-        ${assigneeHtml}
-      </div>
-    </div>
+    ${cardFooter}
   `;
 
   card.addEventListener("click", () => openTaskModal(task.id));

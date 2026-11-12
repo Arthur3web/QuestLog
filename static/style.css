@@ -264,8 +264,11 @@ body {
   left: 0;
   z-index: 9999;
   display: block;
-  min-width: 220px;
-  max-height: 320px;
+  width: max-content;
+  min-width: min(220px, calc(100vw - 16px));
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(320px, calc(100dvh - 16px));
+  overflow-x: hidden;
   overflow-y: auto;
   margin: 0;
   padding: 4px;
@@ -278,7 +281,9 @@ body {
 /* hidden должен побеждать display: block выше в каскаде. */
 .board-menu.hidden { display: none; }
 .board-menu-item {
-  display: block; /* list-item добавляет висячий маркер и ломает выравнивание */
+  display: flex;
+  align-items: center;
+  min-width: 0;
   padding: 8px 12px;
   font-family: var(--font-display);
   font-size: 14px;
@@ -286,7 +291,7 @@ body {
   color: var(--text);
   cursor: pointer;
   border-radius: var(--radius-sm);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .board-menu-item:hover { background: var(--accent-glow); color: var(--accent); }
 .board-menu-item.active { color: var(--accent); font-weight: 700; }
@@ -324,7 +329,8 @@ body {
 .task-filters-panel[hidden] { display: none; }
 .task-filters-overlay { display: none; }
 .task-filters-head { display: contents; }
-.task-filters-close { display: none; }
+.task-filters-content { display: contents; }
+.task-filters-panel .task-filters-close { display: none; }
 .task-filters-panel h3 { margin: 0 0 12px; font-size: 15px; }
 .task-filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .task-filter-field > span { color: var(--text-muted); font-size: 12px; }
@@ -340,6 +346,14 @@ body {
   color: var(--text);
   font: inherit;
 }
+/* Кнопки панели фильтров (Сохранить/Удалить/Сбросить/Готово) держим
+   одной высоты — независимо от капслока и жирности btn-primary. */
+.task-filters-panel .btn-primary,
+.task-filters-panel .btn-secondary {
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
 .task-filter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -353,9 +367,11 @@ body {
   gap: 8px;
   margin-top: 12px;
 }
-.task-filter-actions > * { flex: 1 1 0; }
-.task-filter-save-row input { flex: 1 1 auto; }
-.task-filters-panel > .hint-text { margin: 10px 0 0; font-size: 11px; }
+.task-filter-actions { justify-content: space-between; }
+.task-filter-save-row { flex-wrap: wrap; }
+.task-filter-save-row input { flex: 1 1 100%; }
+.task-filter-save-row button { flex: 0 0 auto; white-space: nowrap; }
+.task-filters-content > .hint-text { margin: 10px 0 0; font-size: 11px; }
 
 .avatar {
   width: 26px;
@@ -391,6 +407,10 @@ body {
 }
 
 .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: var(--border-width) solid var(--border);
   background: var(--surface-sunken);
   color: var(--text-muted);
@@ -411,7 +431,7 @@ body {
    ============================================================ */
 .footer-bar {
   flex: 0 0 auto;
-  height: 46px;
+  min-height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -419,17 +439,23 @@ body {
   gap: 12px;
   background: linear-gradient(0deg, var(--surface-raised), var(--surface));
   border-top: var(--border-width) solid var(--border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .mobile-tools-toggle,
 .mobile-tools-head { display: none; }
 
-.mobile-tools-panel { display: contents; }
+.mobile-tools-panel { display: flex; min-width: 0; margin-left: auto; }
 .mobile-tools-panel[hidden] { display: none; }
-.mobile-tools-content { display: contents; }
-.mobile-tools-group,
-.mobile-setting-grid { display: contents; }
+.mobile-tools-content { display: flex; align-items: center; gap: 16px; }
+.mobile-tools-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mobile-tools-group[aria-labelledby="mobile-actions-heading"] { order: 1; }
+.mobile-tools-group[aria-labelledby="mobile-settings-heading"] {
+  order: 2;
+  padding-left: 14px;
+  border-left: 1px solid var(--border-soft);
+}
+.mobile-setting-grid { display: flex; align-items: center; gap: 12px; }
 .mobile-tools-group-title { display: none; }
 .mobile-setting-field {
   display: flex;
@@ -570,6 +596,9 @@ body {
 
 .column-actions { display: flex; gap: 4px; }
 .column-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   color: var(--text-faint);
@@ -657,6 +686,7 @@ body {
    Cards
    ============================================================ */
 .card {
+  position: relative;
   background: var(--surface-raised);
   border: var(--border-width) solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -665,13 +695,51 @@ body {
   box-shadow: var(--shadow-panel);
   transition: border-color 0.15s, transform 0.1s, box-shadow 0.15s;
 }
+/* Приоритет = угловая печать-штамп: наклонная контурная плашка с уровнем.
+   Цвет берёт из токенов приоритета, поэтому работает во всех темах. */
+.card-stamp {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 1px 4px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(-5deg);
+  opacity: 0.95;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+/* Штамп вне карточки (кнопка и меню выбора приоритета): угла там нет,
+   а приоритет должен выглядеть так же, как на доске. */
+.card-stamp--static {
+  position: static;
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 8.5px;
+  line-height: 1.6;
+  transform: rotate(-3deg);
+}
+.card-stamp--high { color: var(--priority-high); }
+.card-stamp--medium { color: var(--priority-medium); }
+.card-stamp--normal { color: var(--priority-normal); }
+.card-stamp--low { color: var(--priority-low); }
 .card:hover {
-  border-color: var(--border-strong);
+  /* Цветную левую границу hover не трогает — иначе приоритет пропадает */
+  border-top-color: var(--border-strong);
+  border-right-color: var(--border-strong);
+  border-bottom-color: var(--border-strong);
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.32);
 }
 .card:active { cursor: grabbing; }
 .card.dragging { opacity: 0.4; }
+
 .card-title {
   font-size: 13.5px;
   font-weight: 500;
@@ -680,17 +748,26 @@ body {
      с тегами: межстрочный интервал был равен отступу до следующего блока.
      Чуть tighter межстрочный + больший отступ после блока разделяют их */
   line-height: 1.3;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   word-break: break-word;
+  /* Место под угловой штамп приоритета: название не заезжает под печать */
+  padding-right: 84px;
 }
 
 .card-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-bottom: 10px;
+  min-width: 0;
+  margin-bottom: 8px;
+  min-height: 18px;
 }
+.card-tags--empty { margin-bottom: 8px; }
 .tag-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--accent);
   background: var(--accent-glow);
@@ -705,63 +782,117 @@ body {
 .card-footer {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
-  color: var(--text-faint);
-  font-size: 11.5px;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-muted);
+  font-size: 11px;
 }
-.card-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.card-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }/* Приоритет — «сигнальные штрихи» слева от заголовка: столбик из 1–3
-   коротких горизонтальных полосок. Число полосок = важность (3/2/1),
-   читается без знания цветов; цвет темы — второй канал. Не путать с
-   .priority-dot — той точкой в календаре и списках вне карточек */
-.priority-bars {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-right: 8px;
+.card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.card-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.card-assignee { width: 22px; height: 22px; font-size: 9px; }
+
+/* Маркер приоритета для плотных списков (строки дня в календаре,
+   отчёт проекта, плитка дня на телефоне): та же наклонная печать,
+   что и штамп на карточке, но без текста — места там мало. */
+.priority-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  transform: rotate(-5deg);
+  background: var(--text-muted);
   vertical-align: middle;
 }
-.priority-bars i {
-  display: block;
-  width: 9px;
-  height: 3px;
-  border-radius: 1px;
-  background: currentColor;
+.priority-mark.priority-high { background: var(--priority-high); }
+.priority-mark.priority-medium { background: var(--priority-medium); }
+.priority-mark.priority-normal { background: var(--priority-normal); }
+.priority-mark.priority-low { background: var(--priority-low); }
+
+/* Выбор приоритета (модалка задачи, фильтры): кнопка с тем же
+   штампом и меню-списком. Родной <select> остаётся в DOM ради
+   значения и события change, но пользователю не показывается. */
+.priority-picker { position: relative; display: block; min-width: 0; }
+.priority-picker-native { display: none; }
+.priority-picker-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-/* Цвет берём из палитры приоритетов; штрихи чуть мягче точки */
-.priority-bars.priority-high { color: var(--priority-high); }
-.priority-bars.priority-medium { color: var(--priority-medium); }
-.priority-bars.priority-low { color: var(--priority-low); opacity: 0.8; }
-.priority-bars i { width: 9px; }
-/* Ступенчатая длина: нижний штрих длиннее — столбик читается как «диаграмма» */
-.priority-bars i:nth-child(1) { width: 5px; }
-.priority-bars i:nth-child(2) { width: 7px; }
-.priority-bars i:nth-child(3) { width: 9px; }
+.priority-picker-button:hover { border-color: var(--border-strong); }
+.priority-picker-button:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.priority-picker-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.priority-picker-value-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.priority-picker-caret { margin-left: auto; font-size: 10px; color: var(--text-muted); }
+/* В выборе приоритета штамп крупнее, чем на карточке: вокруг него
+   нет тесной строки, а читать его должно быть так же легко. */
+.priority-picker .card-stamp--static,
+.priority-picker-menu .card-stamp--static {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+.priority-picker-menu {
+  position: fixed;
+  /* Меню живёт в <body>: z-index должен быть выше оверлея модалки (50),
+     подтверждения (90) и контекстного меню карточки (200). */
+  z-index: 250;
+  min-width: 160px;
+  max-width: calc(100vw - 16px);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-modal);
+}
+.priority-picker-menu[hidden] { display: none; }
+.priority-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.priority-picker-option:hover,
+.priority-picker-option.is-active { background: var(--accent-glow); }
+.priority-picker-option[aria-selected="true"] { font-weight: 600; }
+/* В модалке поля крупнее — кнопка повторяет их размеры */
+.modal .priority-picker-button { font-size: 13.5px; padding: 8px 10px; }
+/* В контекстном меню поле компактное, как соседние селекты */
+.context-menu-field .priority-picker { flex: 1; min-width: 0; }
+.context-menu-field .priority-picker-button {
+  padding: 5px 8px;
+  border-color: var(--border-soft);
+  font-size: 12.5px;
+}
 
 /* Строка срока: только срок, слева (приоритет переехал к заголовку) */
 .card-due-row { justify-content: flex-start; }
-
-/* Точка-приоритет осталась для списков вне карточек (календарный день,
-   поиск): на карточке её заменила левая полоса */
-.priority-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 0;
-  flex: 0 0 auto;
-}
-.priority-dot.high { background: var(--priority-high); }
-.priority-dot.medium { background: var(--priority-medium); }
-.priority-dot.normal { background: var(--priority-normal); }
-.priority-dot.low { background: var(--priority-low); opacity: 0.85; }
-.priority-dot { border-radius: 0; }
-
-.priority-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.priority-label.normal { color: var(--text-faint); }
 
 /* Строка «Срок + время» — одной строкой под описанием карточки */
 .card-due-row {
@@ -770,7 +901,9 @@ body {
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 6px;
+  min-height: 18px;
 }
+.card-due-row--empty { margin-bottom: 6px; }
 .card-due {
   display: inline-flex;
   align-items: center;
@@ -794,11 +927,15 @@ body {
 .card-time {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
-.card-time .icon { width: 12px; height: 12px; }
+.card-time .icon { width: 13px; height: 13px; }
 .card-time.timer-running { color: var(--accent-bright); }
 
 .card-footer .spacer { flex: 1; }
@@ -811,7 +948,7 @@ body {
   vertical-align: -0.15em;
 }
 .logo-mark .icon { width: 17px; height: 17px; }
-.icon-btn .icon { width: 14px; height: 14px; margin-right: 5px; }
+.icon-btn .icon { width: 14px; height: 14px; margin-right: 0; }
 
 /* Кнопка с иконкой и текстовая — одной высоты.
    Без этого <span data-icon> внутри кнопки делает её на ~0.6px выше
@@ -838,9 +975,20 @@ body {
 .remove-btn .icon { width: 14px; height: 14px; }
 .calendar-month-nav .icon { width: 15px; height: 15px; }
 .mini-meta .icon { width: 12px; height: 12px; }
-.btn-danger .icon { width: 14px; height: 14px; margin-right: 5px; }
+.btn-danger .icon { width: 14px; height: 14px; margin-right: 0; }
 
-.mini-meta { display: flex; align-items: center; gap: 3px; }
+.mini-meta {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.25;
+}
 /* Все подзадачи закрыты — счётчик подсвечивается цветом «сделано»:
    карточка визуально сообщает о завершённости без чтения цифр */
 .mini-meta.all-done { color: var(--done); }
@@ -863,6 +1011,8 @@ body {
   animation: overlay-in 0.16s ease-out;
 }
 .modal-overlay.hidden { display: none; }
+/* Подтверждение может открываться из панели проекта (z-index: 80). */
+#confirm-modal { z-index: 90; }
 
 @keyframes overlay-in {
   from { opacity: 0; }
@@ -919,6 +1069,9 @@ body {
 }
 
 .modal-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-faint);
@@ -1346,6 +1499,12 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   font-size: 14px;
   border-radius: var(--radius-sm);
   transition: color 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .attachment-item .remove-btn:hover,
 .comment-item .remove-btn:hover,
@@ -1362,6 +1521,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   padding: 2px;
   display: flex;
   align-items: center;
+  justify-content: center;
   transition: color 0.15s;
 }
 .preview-btn:hover { color: var(--accent); }
@@ -1391,25 +1551,24 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   box-shadow: 0 8px 40px rgba(0,0,0,0.5);
 }
 .lightbox-close {
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--surface-sunken);
-  border: var(--border-width) solid var(--border);
-  color: var(--text);
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: var(--border-width) solid transparent;
+  color: var(--text-faint);
   cursor: pointer;
   font-size: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .lightbox-close:hover {
-  background: var(--surface);
+  color: var(--text);
   border-color: var(--border-strong);
+  background: var(--surface-sunken);
 }
 .lightbox-close .icon { width: 14px; height: 14px; }
 
@@ -1420,9 +1579,6 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
-  /* Кнопка закрытия висит над правым верхним углом — место под неё резервируем,
-     иначе «Сохранить» уезжает под крестик. */
-  padding-right: 30px;
 }
 .lightbox-name {
   flex: 1;
@@ -1435,6 +1591,13 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 }
 .lightbox-head .btn-secondary,
 .lightbox-head .btn-primary { flex: 0 0 auto; padding: 5px 10px; font-size: 12px; }
+/* Кнопки лайтбокса носят классы btn-*, а те задают display — и он перебивает
+   браузерное [hidden] { display: none }. Из-за этого «Править» и блок
+   «Отмена/Сохранить» оставались видны там, где их быть не должно
+   (например, у картинки). Возвращаем hidden решающий голос. */
+.lightbox-head [hidden],
+.lightbox-edit-actions[hidden] { display: none; }
+#attachment-lightbox.is-editing .lightbox-close { display: none; }
 /* PDF показываем во фрейме, текст — моноширинным блоком. display здесь
    не задаём: иначе сломалось бы скрытие через атрибут hidden. */
 .lightbox-frame {
@@ -1509,6 +1672,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   padding: 2px;
   display: flex;
   align-items: center;
+  justify-content: center;
   border-radius: var(--radius-sm);
   transition: color 0.15s;
 }
@@ -1653,6 +1817,10 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .subtask-composer input { flex: 1; }
 
 .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: var(--accent);
   color: var(--on-accent);
   border: var(--border-width) solid transparent;
@@ -1672,7 +1840,20 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 }
 .btn-primary:disabled:hover { background: var(--surface-sunken); box-shadow: none; }
 
+/* Кнопка или ссылка, пока файл готовится к скачиванию. Отклик нужен
+   сразу после клика: диалог сохранения появится только когда сервер
+   соберёт архив, а до этого нажатие иначе выглядит как «не работает». */
+.is-downloading {
+  opacity: 0.55;
+  cursor: progress;
+  pointer-events: none;
+}
+
 .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: var(--danger-wash);
   color: var(--danger);
   border: var(--border-width) solid var(--danger-wash);
@@ -1686,6 +1867,10 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .btn-danger:hover { background: var(--danger-wash); border-color: var(--danger); }
 
 .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: transparent;
   color: var(--text-muted);
   border: var(--border-width) solid var(--border);
@@ -1698,7 +1883,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .btn-secondary:hover { border-color: var(--border-strong); color: var(--text); }
 
 /* Та же кнопка, но ссылкой: подчёркивание и раскладка как у <button>. */
-a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
+a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 
 .btn-primary { font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 
@@ -1725,16 +1910,22 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 /* Toast */
 .toast {
   position: fixed;
-  bottom: 26px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: min(480px, calc(100vw - 24px));
+  max-height: min(40dvh, 240px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
   background: var(--surface-raised);
   color: var(--text);
   border: var(--border-width) solid var(--border-strong);
   padding: 10px 18px;
   border-radius: var(--radius-sm);
   font-size: 13px;
-  z-index: 100;
+  z-index: 1100;
   box-shadow: var(--shadow-modal);
   animation: toast-in 0.18s ease-out;
 }
@@ -1950,7 +2141,6 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   transition: border-color 0.15s;
 }
 .calendar-day-item:hover { border-color: var(--accent); }
-.calendar-day-item .priority-dot { flex-shrink: 0; }
 .calendar-day-item .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Завершённые задачи в списке дня приглушаем и зачёркиваем */
 .calendar-day-item.done { opacity: 0.55; }
@@ -1963,7 +2153,6 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   color: var(--danger);
 }
 .due-badge.soon { color: var(--warning); }
-.calendar-day-item .priority-dot.overdue { box-shadow: 0 0 0 2px var(--danger); }
 
 .calendar-overdue-heading {
   margin-top: 4px;
@@ -2085,6 +2274,8 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   color: var(--text-faint);
 }
 .project-loading, .project-load-error { display: none; }
+.project-load-error:not([hidden]) { display: block; }
+.project-load-error button { min-height: 44px; }
 .project-drawer-body[aria-busy="true"] .project-loading { display: block; }
 .project-drawer-body[aria-busy="true"] .project-pane { display: none; }
 .project-load-error { padding: 14px 0; }
@@ -2161,23 +2352,40 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 }
 .docs-new-hint { margin: 0; }
 .docs-new-form[hidden] { display: none; }
-.docs-new-form input[type="text"] {
+.docs-new-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.docs-new-form input[type="text"],
+.docs-new-form textarea {
   width: 100%;
+  min-width: 0;
   background: var(--surface);
   color: var(--text);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: 16px;
 }
-.docs-new-form input:focus { outline: none; border-color: var(--accent); }
+.docs-new-form input:focus,
+.docs-new-form textarea:focus { outline: none; border-color: var(--accent); }
+.docs-new-form textarea {
+  min-height: 132px;
+  resize: vertical;
+  line-height: 1.5;
+}
 .docs-new-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
+.docs-new-actions button { min-height: 44px; }
 
 /* Правка текста в том же просмотрщике: <textarea> вместо <pre>. */
 .lightbox-edit-actions { display: flex; align-items: center; gap: 6px; }
@@ -2202,6 +2410,53 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   overflow-x: auto;
 }
 .lightbox-editor:focus { outline: none; border-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .lightbox-overlay { padding: 12px; overflow-y: auto; }
+  .lightbox-content {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    min-height: 0;
+  }
+  .lightbox-close {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+  }
+  .lightbox-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .lightbox-name { min-height: 24px; align-self: center; grid-column: 1; }
+  .lightbox-close { grid-column: 2; grid-row: 1; }
+  .lightbox-head .btn-secondary,
+  .lightbox-head .btn-primary { min-height: 44px; font-size: 13px; }
+  /* «Править» — отдельной строкой во всю ширину, под именем и крестиком. */
+  .lightbox-head > #lightbox-edit { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .lightbox-edit-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-column: 1 / -1;
+    gap: 8px;
+  }
+  .lightbox-frame,
+  .lightbox-text,
+  .lightbox-editor { width: 100%; max-width: 100%; }
+  .lightbox-frame { height: min(68dvh, 620px); }
+  .lightbox-text { max-height: calc(100dvh - 120px); }
+  .lightbox-editor {
+    height: clamp(120px, calc(100dvh - 190px), 620px);
+    min-height: 120px;
+    padding: 10px;
+    font-size: 14px;
+    resize: none;
+  }
+}
 
 /* Пересказ за период: тише списка, но читается первым. */
 .project-digest {
@@ -2350,8 +2605,11 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   padding: 2px;
   border-radius: var(--radius-sm);
   display: flex;
+  align-items: center;
+  justify-content: center;
   transition: color 0.15s;
 }
+.project-update-actions .icon { width: 16px; height: 16px; }
 .project-update-actions .edit-btn:hover { color: var(--accent); }
 .project-update-actions .remove-btn:hover { color: var(--danger); }
 
@@ -2523,6 +2781,7 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 /* Пока имя правится, подпись файла уступает место подсказке про клавиши. */
 .doc-rename-hint { color: var(--accent); }
 .doc-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.doc-action-menu { display: none; }
 .doc-actions a.preview-btn { text-decoration: none; }
 /* Три кнопки справа — одна на всех: одинаковый размер, рамка и цвет.
    appearance:none обязателен: без него движок окна приложения может
@@ -2546,6 +2805,64 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 .doc-actions .preview-btn:hover { color: var(--accent); }
 .doc-actions .remove-btn:hover { color: var(--danger); }
 .doc-actions .icon { width: 14px; height: 14px; }
+
+.doc-actions-sheet.hidden { display: none; }
+.doc-actions-sheet:not(.hidden) { display: block; }
+.doc-actions-sheet {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+}
+.doc-actions-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 5, 8, 0.45);
+}
+.doc-actions-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 16px;
+  background: var(--surface-raised);
+  border-top: var(--border-width) solid var(--border);
+  box-shadow: var(--shadow-modal);
+}
+.doc-actions-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.doc-actions-heading h3 { margin: 0; font-size: 15px; }
+.doc-actions-filename {
+  max-width: 70vw;
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-actions-heading .modal-close { width: 44px; height: 44px; flex: 0 0 auto; }
+.doc-actions-sheet-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.doc-actions-sheet-buttons button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px;
+  white-space: normal;
+}
+.doc-actions-sheet-buttons button[hidden] { display: none; }
+.doc-actions-sheet-buttons .icon { width: 16px; height: 16px; flex: 0 0 auto; }
 
 /* --- Лента событий --- */
 .project-events {
@@ -2600,6 +2917,10 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 #pane-docs.drop-active .attachment-drop-hint { display: block; }
 
 @media (max-width: 720px) {
+  .board-menu {
+    max-height: min(60dvh, 360px);
+  }
+  .board-menu-item { min-height: 44px; }
   .task-filters-panel {
     position: fixed;
     inset: 0;
@@ -2610,7 +2931,7 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
     max-height: 100vh;
     max-height: 100dvh;
     padding: calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
-    overflow-y: auto;
+    overflow: hidden;
     overscroll-behavior: contain;
     background: linear-gradient(180deg, var(--surface-raised), var(--surface));
     border: 0;
@@ -2620,6 +2941,14 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   }
   .task-filters-panel[aria-hidden="false"] { transform: translateY(0); }
   .task-filters-panel[hidden] { display: none; }
+  .task-filters-content {
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 2px 10px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .task-filters-head {
     display: flex;
     flex: 0 0 auto;
@@ -2629,7 +2958,7 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
     margin-bottom: 18px;
   }
   .task-filters-panel h3 { margin: 0; }
-  .task-filters-close {
+  .task-filters-panel .task-filters-close {
     display: flex;
     width: 44px;
     height: 44px;
@@ -2653,10 +2982,28 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
     min-height: 44px;
     font-size: 16px;
   }
-  .task-filter-actions button,
-  .task-filter-save-row button { min-height: 44px; }
-  .task-filter-save-row { align-items: stretch; }
-  .task-filter-save-row button { flex: 0 0 auto; }
+  .task-filters-panel .task-filter-actions .btn-primary,
+  .task-filters-panel .task-filter-actions .btn-secondary,
+  .task-filters-panel .task-filter-save-row .btn-primary,
+  .task-filters-panel .task-filter-save-row .btn-secondary { min-height: 44px; }
+  .task-filter-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+  .task-filter-save-row {
+    flex-direction: row;
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+  .task-filter-save-row input { flex: 1 1 100%; }
+  .task-filter-save-row button { flex: 1 1 0; }
+  .task-filters-panel > .task-filter-actions {
+    flex: 0 0 auto;
+    margin: 8px -14px calc(-12px - env(safe-area-inset-bottom));
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface-raised);
+    border-top: var(--border-width) solid var(--border);
+  }
 }
 
 /* На узком экране панель занимает всю ширину: колонки под ней всё равно
@@ -2705,6 +3052,23 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   .calendar-grid { flex: 0 0 auto; gap: 2px; margin: 0; }
   .calendar-weekday { padding-bottom: 2px; }
   .calendar-day { min-height: 44px; aspect-ratio: auto; }
+  /* Список задач дня на телефоне скрыт, поэтому приоритет дня виден
+     по короткому маркеру сверху плитки — цвет старшего приоритета. */
+  .calendar-day[data-priority]::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 12px;
+    height: 8px;
+    border-radius: 2px;
+    transform: translateX(-50%) rotate(-5deg);
+    background: var(--text-muted);
+  }
+  .calendar-day[data-priority="high"]::after { background: var(--priority-high); }
+  .calendar-day[data-priority="medium"]::after { background: var(--priority-medium); }
+  .calendar-day[data-priority="normal"]::after { background: var(--priority-normal); }
+  .calendar-day[data-priority="low"]::after { background: var(--priority-low); }
   .calendar-day-tasks { display: none; }
   .calendar-day-actions {
     display: flex;
@@ -2747,7 +3111,6 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
     min-width: 0;
     max-height: min(60dvh, 360px);
   }
-  .board-menu-item { min-height: 44px; display: flex; align-items: center; }
 }
 
 @media (max-width: 480px) and (max-height: 520px) {
@@ -2873,8 +3236,18 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
    ============================================================
    Та же бумага и рамки, что у публичной страницы: отчёт часто
    сохраняют в PDF и показывают коллегам, поэтому он должен
-   выглядеть как документ, а не как дашборд. */
-.report-page { display: block; padding: 32px 16px 48px; }
+   выглядеть как документ, а не как дашборд.
+   Общее правило `body` рассчитано на приложение (height: 100vh,
+   overflow: hidden). Здесь эта же разметка — обычный документ, поэтому
+   высоту и переполнение возвращаем браузеру: иначе страница обрезается
+   по высоте окна и не листается. */
+.report-page {
+  display: block;
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+  padding: 32px 16px 48px;
+}
 .report-card {
   max-width: 780px;
   margin: 0 auto;
@@ -2971,11 +3344,6 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
 .report-chips { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .report-chip-row { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
 .report-priority { display: flex; align-items: center; gap: 6px; }
-.report-priority::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
-.report-priority.priority-high::before { background: var(--priority-high); }
-.report-priority.priority-medium::before { background: var(--priority-medium); }
-.report-priority.priority-normal::before { background: var(--priority-normal); }
-.report-priority.priority-low::before { background: var(--priority-low); }
 .report-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .report-tag {
   border: var(--border-width) solid var(--border-soft);
@@ -3027,6 +3395,9 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
    ============================================================ */
 .public-page {
   display: block;
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
   padding: 32px 16px 48px;
 }
 .public-card {
@@ -3287,6 +3658,9 @@ a.btn-secondary, a.btn-primary { display: inline-block; text-decoration: none; }
   border-radius: var(--radius-sm);
   padding: 2px;
   transition: color 0.15s, background 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .time-entry-item .remove-btn:hover { color: var(--danger); background: var(--danger-wash); }
 @media (max-width: 520px) {
@@ -3781,7 +4155,9 @@ html[data-theme="poster"] .card {
     3px 3px 0 rgba(6, 24, 20, 0.3);
 }
 html[data-theme="poster"] .card:hover {
-  border-color: var(--accent);
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-bottom-color: var(--accent);
   box-shadow:
     inset 0 0 0 1px var(--poster-gold),
     5px 5px 0 rgba(6, 24, 20, 0.4);
@@ -3801,7 +4177,6 @@ html[data-theme="poster"] .tag-chip {
   letter-spacing: 0.07em;
   font-weight: 700;
 }
-html[data-theme="poster"] .priority-dot { box-shadow: 0 0 0 1px rgba(23, 18, 11, 0.6); }
 
 /* --- Модалка: бумажный лист, алая лента в заголовке --- */
 html[data-theme="poster"] .modal-overlay { background: rgba(6, 24, 20, 0.72); }
@@ -3991,7 +4366,104 @@ html[data-theme="poster"] .cal-filter.active {
   gap: 8px;
 }
 
+@media (min-width: 721px) and (max-width: 1024px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 116px;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 16px;
+  }
+  .topbar .icon-btn,
+  .topbar .btn-primary {
+    min-height: 44px;
+  }
+  .topbar .icon-btn { min-width: 44px; }
+  .topbar .search-input { min-height: 44px; }
+  .topbar-left {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .topbar-left .board-title {
+    min-width: 0;
+    max-width: none;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar-right {
+    grid-column: 2;
+    grid-row: 1;
+    flex: 0 0 auto;
+  }
+  .topbar-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+  }
+  .topbar-center .search-input { width: auto; max-width: none; min-width: 0; flex: 1 1 auto; }
+  .footer-bar {
+    min-height: 116px;
+    padding: 8px 16px;
+  }
+  .mobile-tools-content {
+    display: grid;
+    justify-items: end;
+    gap: 6px;
+  }
+  .mobile-tools-group { gap: 8px; }
+  .mobile-tools-group[aria-labelledby="mobile-settings-heading"] {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .mobile-setting-grid { gap: 10px; }
+  .mobile-setting-field select,
+  .mobile-setting-field .theme-select { min-height: 44px; }
+  .footer-right .icon-btn { min-height: 44px; }
+}
+
 @media (max-width: 720px) {
+  .add-task-btn { min-height: 44px; }
+  .dp-toggle { width: 44px; height: 44px; right: 2px; padding: 0; }
+  .card-footer { gap: 8px; font-size: 12px; }
+  .card-meta { flex-wrap: wrap; gap: 5px 9px; }
+  .mini-meta { gap: 4px; font-size: 11.5px; }
+  .mini-meta .icon { width: 13px; height: 13px; }
+  .card-time { font-size: 11.5px; }
+  .card-time .icon { width: 13px; height: 13px; }
+  .card-due { font-size: 12px; }
+  .project-pane-head { align-items: stretch; flex-direction: column; }
+  .project-pane-head .btn-primary,
+  .project-pane-head .btn-secondary {
+    width: 100%;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .project-form-row .footer-actions { width: 100%; }
+  .project-form-row .footer-actions button { flex: 1 1 0; min-height: 44px; }
+  .project-form-date input { min-height: 44px; }
+  .project-update-actions {
+    position: static;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .project-update-actions button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border: var(--border-width) solid var(--border-soft);
+    background: var(--surface);
+  }
+  .project-tabs { gap: 6px; padding: 10px; }
+  .project-tab { min-height: 44px; padding: 8px 6px; }
   .topbar-left { gap: 6px; }
   .board {
     padding: 10px 12px;
@@ -4034,7 +4506,18 @@ html[data-theme="poster"] .cal-filter.active {
   .mobile-tools-panel { display: block; }
   .mobile-tools-panel[hidden] { display: none; }
   .mobile-tools-content { display: flex; flex-direction: column; gap: 14px; }
-  .mobile-tools-group { display: grid; gap: 8px; min-width: 0; }
+  .mobile-tools-group {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  .mobile-tools-group[aria-labelledby="mobile-actions-heading"],
+  .mobile-tools-group[aria-labelledby="mobile-settings-heading"] {
+    order: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
   .mobile-tools-group-title {
     display: block;
     margin: 0;
@@ -4046,6 +4529,7 @@ html[data-theme="poster"] .cal-filter.active {
   .mobile-setting-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
     align-items: start;
     gap: 8px;
   }
@@ -4054,6 +4538,7 @@ html[data-theme="poster"] .cal-filter.active {
     flex-direction: column;
     align-items: stretch;
     gap: 5px;
+    width: 100%;
     min-width: 0;
     font-size: 12px;
     color: var(--text-muted);
@@ -4061,13 +4546,16 @@ html[data-theme="poster"] .cal-filter.active {
   .mobile-setting-field .setting-label-desktop { display: none; }
   .mobile-setting-field .setting-label-mobile { display: block; }
   .mobile-setting-field select {
+    box-sizing: border-box;
     width: 100%;
+    max-width: 100%;
     min-height: 44px;
     font-size: 16px;
   }
   #footer-actions {
     display: grid;
     flex: none;
+    width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
     gap: 8px;
@@ -4146,6 +4634,65 @@ html[data-theme="poster"] .cal-filter.active {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  .doc-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px;
+  }
+  .doc-open,
+  .doc-file-mark { display: none; }
+  .doc-main { grid-column: 1; grid-row: 1; width: 100%; }
+  .doc-action-menu {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: var(--border-width) solid var(--border-soft);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .doc-action-menu .icon { width: 18px; height: 18px; }
+  .doc-actions { display: none; }
+  .doc-item.is-renaming { grid-template-columns: minmax(0, 1fr); }
+  .doc-item.is-renaming .doc-main { grid-column: 1; grid-row: 1; }
+  .doc-item.is-renaming .doc-action-menu { display: none; }
+  .doc-item.is-renaming .doc-actions {
+    display: flex;
+    grid-column: 1;
+    grid-row: 2;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .doc-item.is-renaming .doc-actions .doc-rename {
+    display: flex;
+    width: 48px;
+    height: 44px;
+    border: var(--border-width) solid var(--accent);
+    color: var(--accent);
+  }
+  .doc-item.is-renaming .doc-actions .doc-download,
+  .doc-item.is-renaming .doc-actions .doc-delete { display: none; }
+  .doc-item.is-renaming .doc-rename-wrap,
+  .doc-item.is-renaming .doc-rename-input {
+    height: 40px;
+  }
+  .doc-item.is-renaming .doc-rename-input {
+    padding: 0 6px;
+    font-size: 16px;
+  }
+  .doc-actions-panel {
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+  .doc-actions-sheet-buttons { grid-template-columns: minmax(0, 1fr); }
+  .doc-actions-sheet-buttons button { justify-content: flex-start; padding-inline: 14px; }
   .new-task-mobile-icon,
   .filters-mobile-icon { display: inline-flex; }
   .topbar .filters-mobile-icon .icon { width: 17px; height: 17px; }
@@ -4165,6 +4712,7 @@ select:not([multiple]) {
   background-position: right 12px center;
   background-size: 12px 12px;
   padding-right: 36px;
+  text-overflow: ellipsis;
 }
 
 .modal select:not([multiple]),

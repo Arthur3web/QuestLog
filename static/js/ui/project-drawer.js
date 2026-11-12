@@ -14,6 +14,7 @@ import { API } from "../core/api.js";
 import { byId } from "../core/dom.js";
 import { showToast } from "../core/toast.js";
 import { copyText } from "../core/clipboard.js";
+import { downloadFile } from "../core/download.js";
 import { isModalOpen } from "../core/modal.js";
 import { currentBoardId } from "../domain/store.js";
 import { onStateLoaded } from "../domain/state-loader.js";
@@ -49,7 +50,7 @@ function paneContext() {
 
 function setBusy(busy) {
   byId("project-body").setAttribute("aria-busy", busy ? "true" : "false");
-  byId("project-load-error").hidden = busy || !projectData;
+  byId("project-load-error").hidden = busy || Boolean(projectData);
 }
 
 export async function renderProject() {
@@ -63,9 +64,12 @@ export async function renderProject() {
 
   try {
     projectData = await loadProject();
-  } catch (e) {
+  } catch (error) {
+    console.error("[QuestLog] Не удалось загрузить данные проекта:", error);
     setBusy(false);
-    byId("project-load-error").hidden = !sameBoard;
+    byId("project-load-error-message").textContent =
+      `Не удалось загрузить данные проекта: ${error.message || error}`;
+    byId("project-load-error").hidden = false;
     return;
   }
   if (!projectData || !drawerOpen) return;
@@ -191,7 +195,7 @@ async function applyAccess(isPublic, chosenRadio) {
   } catch (e) {
     // Переключатель вернулся не туда — возвращаем как было.
     radios.forEach(r => { r.checked = r === chosenRadio; });
-    showToast(e.message || "Не удалось изменить доступ");
+    showToast(`Не удалось изменить доступ: ${e.message || e}`);
   }
 }
 
@@ -341,7 +345,7 @@ export function bindProjectDrawer() {
       renderHeader();
       updateNameSaveState();
     } catch (e) {
-      showToast("Не удалось переименовать проект");
+      showToast(`Не удалось переименовать проект: ${e.message || e}`);
       updateNameSaveState();
     }
   });
@@ -367,6 +371,22 @@ export function bindProjectDrawer() {
   bindProjectEvents();
   bindProjectDocs();
 
-  // Ссылка на досье — обычный <a target="_blank">, а не window.open:
-  // так она открывается в новой вкладке и внутри desktop-окна, и в браузере.
+  // «Отдать досье»: архив собирается на сервере, и нажатие должно быть
+  // видно сразу. Обычная <a download> при отказе молчит — браузер уходит
+  // на страницу ошибки, а окно приложения ничего не делает. Поэтому качаем
+  // сами и говорим словами, что получилось.
+  byId("project-dossier-open").addEventListener("click", (event) => {
+    event.preventDefault();
+    const link = event.currentTarget;
+    // Пока данные проекта не загрузились, в href стоит «#»: качать нечего.
+    if (!(link.getAttribute("href") || "").includes("/dossier")) {
+      showToast("Проект ещё загружается — попробуйте через секунду");
+      return;
+    }
+    downloadFile(link.href, {
+      busy: link,
+      pending: "Готовим досье…",
+      success: "Досье скачано",
+    });
+  });
 }

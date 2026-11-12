@@ -25,6 +25,7 @@ def client(tmp_path, monkeypatch):
     attach_dir.mkdir()
     doc_dir = tmp_path / "documents"
     doc_dir.mkdir()
+    monkeypatch.setattr(server, "APP_DIR", str(tmp_path))
     monkeypatch.setattr(server, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(server, "ATTACH_DIR", str(attach_dir))
     monkeypatch.setattr(server, "DOC_DIR", str(doc_dir))

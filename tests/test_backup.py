@@ -104,6 +104,33 @@ def test_restore_rejects_invalid_archive_without_changing_data(client, board):
     assert list(Path(server.BACKUP_DIR).glob("questlog-before-restore-*.zip")) == []
 
 
+def test_create_backup_leaves_no_work_directory(client, tmp_path):
+    destination = tmp_path / "backups" / "snapshot.zip"
+    backup.create_backup(server.DB_PATH, server.ATTACH_DIR, server.DOC_DIR, destination)
+    assert destination.is_file()
+    assert list(destination.parent.glob("questlog-backup-*")) == []
+
+
+def test_download_backup_leaves_no_export_directory(client):
+    response = client.post("/api/backups")
+    assert response.status_code == 200
+    response.close()
+    assert list(Path(server.APP_DIR).glob("questlog-export-*")) == []
+
+
+def test_restore_leaves_no_staging_directory(client, board):
+    export = client.post("/api/backups")
+    payload = export.data
+    export.close()
+    restored = client.post(
+        "/api/backups/restore",
+        data={"file": (io.BytesIO(payload), "QuestLog-backup.zip")},
+        content_type="multipart/form-data",
+    )
+    assert restored.status_code == 200, restored.get_json()
+    assert list(Path(server.APP_DIR).glob("questlog-restore-*")) == []
+
+
 def test_regular_upload_limit_is_preserved(client, monkeypatch):
     monkeypatch.setattr(server, "MAX_UPLOAD_BYTES", 64)
     response = client.post(

@@ -98,8 +98,8 @@ function renderRow(update) {
       </div>
       ${update.text ? `<div class="project-update-text">${escapeHtml(update.text)}</div>` : ""}
       <div class="project-update-actions">
-        <button type="button" class="edit-btn" title="Редактировать">${ICONS.edit}</button>
-        <button type="button" class="remove-btn" title="Удалить">${ICONS.close}</button>
+        <button type="button" class="edit-btn" title="Редактировать" aria-label="Редактировать обновление «${escapeHtml(update.title)}»">${ICONS.edit}</button>
+        <button type="button" class="remove-btn" title="Удалить" aria-label="Удалить обновление «${escapeHtml(update.title)}»">${ICONS.close}</button>
       </div>
     </div>
   `;

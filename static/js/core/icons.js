@@ -17,6 +17,7 @@ export const ICONS = {
   chevronDown: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 9 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`,
   edit: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`,
   check: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`,
+  more: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>`,
   // Две наложенные карточки — соглашение интерфейсов для «скопировать».
   copy: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4V4h11v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>`,
   panel: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 4v16" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
@@ -29,10 +30,6 @@ export const ICONS = {
 export const ICON_TEXT = {
   theme: "🕹️",
   themePoster: "🎴",
-  priorityHigh: "🔴",
-  priorityMedium: "🟠",
-  priorityNormal: "⚪",
-  priorityLow: "🔵",
 };
 
 export function renderIcons(root = document) {

@@ -9,10 +9,11 @@
 
 import { API } from "../core/api.js";
 import { byId, escapeHtml } from "../core/dom.js";
+import { downloadFile } from "../core/download.js";
 import { ICONS } from "../core/icons.js";
-import { previewKind } from "../core/file-preview.js";
+import { openFileLightbox, previewKind } from "../core/file-preview.js";
 import { formatSize } from "../core/format.js";
-import { confirmDialog } from "../core/modal.js";
+import { closeOverlay, confirmDialog, openOverlay } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 
 // Совпадает с лимитом запроса на сервере (MAX_UPLOAD_MB).
@@ -20,6 +21,11 @@ const MAX_UPLOAD_MB = 25;
 
 let ctx = null;
 let uploading = false;
+let activeDocAction = null;
+
+function isCompactLayout() {
+  return window.matchMedia("(max-width: 720px)").matches;
+}
 
 function downloadUrl(doc) {
   return `/api/project-documents/${doc.id}/download`;
@@ -81,7 +87,13 @@ async function uploadFiles(files) {
   byId("docs-file-input").disabled = false;
   document.querySelector("#pane-docs .project-upload").classList.remove("disabled");
   setStatus("");
-  await ctx.reload();
+  try {
+    await ctx.reload();
+  } catch (error) {
+    console.error("[QuestLog] Файлы загружены, но список документов не обновился:", error);
+    showToast("Файлы загружены, но список документов не удалось обновить");
+    return;
+  }
 
   if (!failed && !tooBig) showToast(list.length > 1 ? `Загружено файлов: ${list.length}` : "Файл загружен");
   else if (failed && tooBig) showToast(`Не загружено файлов: ${failed + tooBig}. Лимит одного файла — ${MAX_UPLOAD_MB} МБ`);
@@ -92,21 +104,53 @@ async function uploadFiles(files) {
 // ------------------------------------------------------------
 // Открытие файла: превью или скачивание
 // ------------------------------------------------------------
-// Скачивание через невидимую ссылку, а не window.open: вкладка могла бы
-// остаться висеть, если бы сервер ответил inline, и страница бы уехала.
-function triggerDownload(url) {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+// Скачивание идёт через core/download.js: оно показывает, что нажатие
+// принято, и говорит тостом, если сервер отказал. window.open здесь не
+// годится — при ответе inline вкладка оставалась бы висеть с файлом.
+function downloadDocument(doc, button) {
+  return downloadFile(downloadUrl(doc), {
+    filename: doc.filename,
+    busy: button,
+    pending: `Скачиваем «${doc.filename}»…`,
+    success: `Файл «${doc.filename}» скачан`,
+  });
+}
+
+async function deleteDocument(doc) {
+  const ok = await confirmDialog(
+    `Удалить документ «${doc.filename}»?`,
+    { title: "Удалить документ", okLabel: "Удалить" },
+  );
+  if (!ok) return;
+  try {
+    await API.del(`/api/project-documents/${doc.id}`);
+    await ctx.reload();
+    showToast("Документ удалён");
+  } catch (error) {
+    showToast(`Не удалось удалить документ: ${error.message || error}`);
+  }
+}
+
+function closeDocActionSheet() {
+  const sheet = byId("doc-actions-sheet");
+  if (sheet.classList.contains("hidden")) return;
+  closeOverlay(sheet);
+  activeDocAction = null;
+}
+
+function openDocActionSheet(doc, row, button) {
+  activeDocAction = { doc, row };
+  byId("doc-actions-filename").textContent = doc.filename;
+  const sheet = byId("doc-actions-sheet");
+  sheet.querySelector('[data-doc-action="open"]').hidden = !doc.preview;
+  button.focus();
+  openOverlay("doc-actions-sheet", () => { activeDocAction = null; });
 }
 
 function openDoc(doc) {
   const url = downloadUrl(doc);
   if (!doc.preview) {
-    triggerDownload(url);
+    downloadDocument(doc);
     return;
   }
   openFileLightbox({
@@ -121,7 +165,10 @@ function openDoc(doc) {
     // честно говорим об этом и отдаём файл на скачивание.
     if (shown) return;
     showToast("Файл слишком большой для предпросмотра — скачиваем его");
-    triggerDownload(url);
+    downloadDocument(doc);
+  }).catch((error) => {
+    console.error("[QuestLog] Не удалось открыть документ проекта:", error);
+    showToast(`Не удалось открыть документ: ${error.message || error}`);
   });
 }
 
@@ -137,17 +184,25 @@ function documentEditor(doc) {
       return data.text;
     },
     async save(text) {
+      let updated;
       try {
-        const updated = await API.put(`/api/project-documents/${doc.id}/content`, { text, stamp });
-        if (ctx) await ctx.reload();
-        showToast(`«${updated.filename}» сохранён`);
-        return { ok: true };
+        updated = await API.put(`/api/project-documents/${doc.id}/content`, { text, stamp });
       } catch (e) {
-        showToast(String(e.message || e).includes("изменился")
+        showToast(e.status === 409
           ? "Файл изменился на диске — закройте и откройте заново"
-          : "Не удалось сохранить документ");
+          : `Не удалось сохранить документ: ${e.message || e}`);
         return { error: true };
       }
+      showToast(`«${updated.filename}» сохранён`);
+      if (ctx) {
+        try {
+          await ctx.reload();
+        } catch (e) {
+          console.error("[QuestLog] Документ сохранён, но список документов не обновился:", e);
+          showToast("Документ сохранён, но список не удалось обновить");
+        }
+      }
+      return { ok: true };
     },
   };
 }
@@ -179,6 +234,7 @@ function startRename(doc, row) {
   const renameBtn = row.querySelector(".doc-rename");
   const openTitle = renameBtn.getAttribute("title");
   const [baseName, extension] = splitExtension(doc.filename);
+  row.classList.add("is-renaming");
 
   const wrap = document.createElement("span");
   wrap.className = "doc-rename-wrap";
@@ -214,6 +270,7 @@ function startRename(doc, row) {
     if (settled) return;
     settled = true;
     activeRename = null;
+    row.classList.remove("is-renaming");
     const name = input.value.trim();
     // Строку возвращаем в исходный вид в любом случае: после Esc поле иначе
     // осталось бы висеть, а карандаш — не на что было бы нажать.
@@ -222,6 +279,7 @@ function startRename(doc, row) {
     renameBtn.innerHTML = ICONS.edit;
     renameBtn.title = openTitle;
     renameBtn.setAttribute("aria-label", "Переименовать");
+    if (!save) renameBtn.focus();
     if (!save || !name || name === baseName) return;
     // Из поля правится только имя, но человек вполне может вставить
     // «протокол.txt» целиком. Приклеивать расширение к такому нельзя —
@@ -233,7 +291,7 @@ function startRename(doc, row) {
       .then(() => { showToast("Файл переименован"); return ctx.reload(); })
       .catch((e) => showToast(String(e.message || e).includes("уже есть")
         ? "Документ с таким именем уже есть"
-        : "Не удалось переименовать файл"));
+        : `Не удалось переименовать файл: ${e.message || e}`));
   };
 
   activeRename = { row, save: () => finish(true) };
@@ -271,6 +329,9 @@ function renderRow(doc) {
       <span class="doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</span>
       <span class="doc-meta">${escapeHtml(previewLabel(doc.preview))} · ${escapeHtml(formatSize(doc.size_bytes))} · ${escapeHtml(formatStamp(doc.updated_at))}</span>
     </div>
+    <button type="button" class="doc-action-menu" aria-label="Действия с файлом: ${escapeHtml(doc.filename)}">
+      ${ICONS.more}
+    </button>
     <div class="doc-actions">
       <button type="button" class="preview-btn doc-rename" title="Переименовать" aria-label="Переименовать">${ICONS.edit}</button>
       <a class="preview-btn doc-download" href="${downloadUrl(doc)}" title="Скачать" aria-label="Скачать">${ICONS.download}</a>
@@ -279,6 +340,10 @@ function renderRow(doc) {
   `;
 
   if (canPreview) row.querySelector(".doc-open").addEventListener("click", () => openDoc(doc));
+  row.querySelector(".doc-action-menu").addEventListener("click", event => {
+    event.stopPropagation();
+    if (isCompactLayout()) openDocActionSheet(doc, row, event.currentTarget);
+  });
   const renameBtn = row.querySelector(".doc-rename");
   // Клик по кнопке не должен снимать фокус с поля: иначе blur сохранил бы
   // имя, а следующий обработчик тут же открыл бы правку заново.
@@ -287,20 +352,13 @@ function renderRow(doc) {
     if (activeRename && activeRename.row === row) { activeRename.save(); return; }
     startRename(doc, row);
   });
-  row.querySelector(".doc-delete").addEventListener("click", async () => {
-    const ok = await confirmDialog(
-      `Удалить документ «${doc.filename}»?`,
-      { title: "Удалить документ", okLabel: "Удалить" },
-    );
-    if (!ok) return;
-    try {
-      await API.del(`/api/project-documents/${doc.id}`);
-      await ctx.reload();
-      showToast("Документ удалён");
-    } catch (e) {
-      showToast("Не удалось удалить документ");
-    }
+  // Ссылка остаётся ссылкой (без JS она просто скачает файл), но клик
+  // перехватываем: так видно нажатие и слышно причину отказа.
+  row.querySelector(".doc-download").addEventListener("click", (event) => {
+    event.preventDefault();
+    downloadDocument(doc, event.currentTarget);
   });
+  row.querySelector(".doc-delete").addEventListener("click", () => deleteDocument(doc));
 
   return row;
 }
@@ -327,6 +385,22 @@ export function renderProjectDocs(pane, context) {
 // Привязка (один раз на старте)
 // ------------------------------------------------------------
 export function bindProjectDocs() {
+  const sheet = byId("doc-actions-sheet");
+  sheet.querySelectorAll("[data-doc-action-close]").forEach(button => {
+    button.addEventListener("click", () => closeDocActionSheet());
+  });
+  sheet.addEventListener("click", event => {
+    const button = event.target.closest("[data-doc-action]");
+    if (!button || !activeDocAction) return;
+    const { doc, row } = activeDocAction;
+    const action = button.dataset.docAction;
+    closeDocActionSheet();
+    if (action === "open") openDoc(doc);
+    // Кнопка в строке остаётся видимой, поэтому гасим именно её.
+    else if (action === "download") downloadDocument(doc, row.querySelector(".doc-download"));
+    else if (action === "rename") startRename(doc, row);
+    else if (action === "delete") deleteDocument(doc);
+  });
   const input = byId("docs-file-input");
   input.addEventListener("change", (e) => {
     const files = Array.from(e.target.files);
@@ -338,6 +412,7 @@ export function bindProjectDocs() {
   // а из документов раньше можно было только загрузить готовый файл.
   const newForm = byId("docs-new-form");
   const newName = byId("docs-new-name");
+  const newContent = byId("docs-new-content");
   const newOpen = byId("docs-new-open");
   // Пока форма открыта, кнопка «+ создать» рядом не нужна — в форме есть
   // своя «Создать». Иначе два рядом стоящих начала работы обоих сбивают.
@@ -345,6 +420,7 @@ export function bindProjectDocs() {
     newForm.hidden = true;
     newOpen.hidden = false;
     newName.value = "";
+    newContent.value = "";
   };
   newOpen.addEventListener("click", () => {
     newForm.hidden = false;
@@ -366,19 +442,36 @@ export function bindProjectDocs() {
     e.preventDefault();
     if (!ctx) return;
     const name = newName.value.trim();
-    if (!name) return;
+    if (!name) {
+      newName.setCustomValidity("Введите название документа");
+      newName.reportValidity();
+      newName.addEventListener("input", () => newName.setCustomValidity(""), { once: true });
+      return;
+    }
+    const submit = byId("docs-new-submit");
+    submit.disabled = true;
+    let doc;
     try {
-      const doc = await API.post(`/api/boards/${ctx.boardId}/documents/text`, {
+      doc = await API.post(`/api/boards/${ctx.boardId}/documents/text`, {
         filename: name,
-        text: "",
+        text: newContent.value,
       });
-      closeNewForm();
-      await ctx.reload();
-      showToast(`Документ «${doc.filename}» создан`);
     } catch (err) {
       const message = String(err.message || err);
       showToast(message.includes("уже есть") ? "Документ с таким именем уже есть"
-        : "Не удалось создать документ");
+        : `Не удалось создать документ: ${message}`);
+      submit.disabled = false;
+      return;
+    }
+    closeNewForm();
+    try {
+      await ctx.reload();
+      showToast(`Документ «${doc.filename}» создан`);
+    } catch (error) {
+      console.error("[QuestLog] Документ создан, но список не обновился:", error);
+      showToast("Документ создан, но список не удалось обновить");
+    } finally {
+      submit.disabled = false;
     }
   });
 

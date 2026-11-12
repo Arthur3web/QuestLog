@@ -39,10 +39,13 @@ import { bindProjectDrawer } from "./project-drawer.js";
 import { bindCommandPalette } from "./command-palette.js";
 import { bindBackups } from "./backups.js";
 import { bindTaskFilters, persistTaskFilterSelection } from "./filters.js";
+import { initPriorityPickers } from "./priority-picker.js";
 import { bindMobileShell } from "./mobile-shell.js";
 
 async function boot() {
   renderIcons();
+  // Выбор приоритета рисуем штампом, как на карточках.
+  initPriorityPickers();
   // Тему применяет ещё inline-скрипт в index.html (чтобы не мигало), но
   // здесь повторяем: если в localStorage лежало устаревшее значение темы,
   // атрибут нормализуется к доступной теме.

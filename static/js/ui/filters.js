@@ -347,6 +347,7 @@ export function bindTaskFilters(render) {
   const toggle = byId("task-filters-toggle");
   toggle.addEventListener("click", () => setPanelOpen(byId("task-filters-panel").hidden));
   byId("task-filters-close").addEventListener("click", () => setPanelOpen(false));
+  byId("task-filter-done").addEventListener("click", () => setPanelOpen(false));
   byId("task-filters-overlay").addEventListener("click", () => setPanelOpen(false));
   byId("saved-view-select").addEventListener("change", event => {
     const view = savedViews.find(item => item.id === event.target.value);
@@ -393,9 +394,6 @@ export function bindTaskFilters(render) {
       !event.target.closest("#task-filters-panel") &&
       !event.target.closest("#task-filters-toggle")
     ) setPanelOpen(false);
-  });
-  mobileFilterPanel.addEventListener("change", () => {
-    if (!byId("task-filters-panel").hidden) setPanelOpen(false);
   });
   document.addEventListener("keydown", event => {
     const panel = byId("task-filters-panel");

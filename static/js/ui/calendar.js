@@ -6,7 +6,7 @@
 import { byId, escapeHtml } from "../core/dom.js";
 import { formatDate, toDateKey, isOverdue, isDueSoon, daysUntil } from "../core/format.js";
 import { state, currentUserId, setCurrentUserId } from "../domain/store.js";
-import { PRIORITY_ORDER } from "../core/config.js";
+import { PRIORITY_ORDER, PRIORITY_LABEL } from "../core/config.js";
 import { isModalOpen } from "../core/modal.js";
 import { openTaskModal, openNewTaskModal } from "./task-modal.js";
 
@@ -111,13 +111,21 @@ function buildMonthGrid(tasksByDay) {
     const tasks = tasksByDay[key] || [];
     const taskCount = tasks.length;
     const taskNoun = taskCount === 1 ? "задача" : taskCount > 1 && taskCount < 5 ? "задачи" : "задач";
+    const active = tasks.filter((task) => !task.isDone);
+    // Старший приоритет среди незавершённых задач дня. На узком экране
+    // список задач дня скрыт, и день получает короткий цветной маркер
+    // (см. CSS), поэтому приоритет виден и на телефоне.
+    const dayPriority = PRIORITY_ORDER.find(level =>
+      active.some(task => (PRIORITY_ORDER.includes(task.priority) ? task.priority : "normal") === level),
+    );
+    if (dayPriority) cell.dataset.priority = dayPriority;
     cell.setAttribute(
       "aria-label",
-      `${date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}, ${taskCount} ${taskNoun}`,
+      `${date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}, ${taskCount} ${taskNoun}` +
+        (dayPriority ? `, приоритет: ${PRIORITY_LABEL[dayPriority]}` : ""),
     );
     cell.setAttribute("aria-pressed", String(key === calendarSelectedDate));
     if (key === todayKey) cell.setAttribute("aria-current", "date");
-    const active = tasks.filter((task) => !task.isDone);
     if (active.length && isDueSoon(key, 1)) cell.classList.add("due-soon-day");
     if (active.length && isOverdue(key)) cell.classList.add("overdue-day");
     if (tasks.length) {
@@ -211,7 +219,15 @@ function renderDayList({ rows, dayTasks, carriedOver, isFiltered }) {
     }
     const row = document.createElement("div");
     row.className = "calendar-day-item" + (task.isDone ? " done" : "");
-    row.innerHTML = `<span class="priority-dot ${task.priority}${!task.isDone && isOverdue(task.due_date) ? " overdue" : ""}"></span><span class="title">${escapeHtml(task.title)}</span>${badge || ""}`;
+    const priority = ["high", "medium", "normal", "low"].includes(task.priority)
+      ? task.priority
+      : "normal";
+    const priorityLabel = PRIORITY_LABEL[priority];
+    // Приоритет — компактный маркер (та же «печать», но без текста):
+    // в плотной строке дня подпись не помещается. Текстовый штамп
+    // с уровнем живёт на карточках доски и в выборе приоритета.
+    const priorityHtml = `<span class="priority-mark priority-${priority}" role="img" aria-label="Приоритет: ${escapeHtml(priorityLabel)}" title="Приоритет: ${escapeHtml(priorityLabel)}"></span>`;
+    row.innerHTML = `${priorityHtml}<span class="title">${escapeHtml(task.title)}</span>${badge || ""}`;
     row.addEventListener("click", () => { close(); openTaskModal(task.id); });
     dayList.appendChild(row);
   });

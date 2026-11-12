@@ -25,6 +25,7 @@ import {
   setOverlayBeforeClose,
 } from "../core/modal.js";
 import { bindFileLightbox, openFileLightbox, previewKind } from "../core/file-preview.js";
+import { downloadFile } from "../core/download.js";
 import { showToast } from "../core/toast.js";
 import { loadState } from "../domain/state-loader.js";
 
@@ -619,7 +620,16 @@ export function updateSubtaskAddState() {
 // Просмотрщик общий с документами проекта: core/file-preview.js.
 // Лайтбокс (разметка и обработчики) тоже оттуда.
 
-function previewAttachment(attachment, downloadUrl) {
+function downloadAttachment(attachment, button) {
+  return downloadFile(`/api/attachments/${attachment.id}/download`, {
+    filename: attachment.filename,
+    busy: button,
+    pending: `Скачиваем «${attachment.filename}»…`,
+    success: `Файл «${attachment.filename}» скачан`,
+  });
+}
+
+function previewAttachment(attachment, downloadUrl, link) {
   // Кнопки «Скачать» в превью нет, поэтому если открыть не удалось
   // (например, текст оказался слишком большим), отдаём файл напрямую —
   // иначе клик по имени не делал бы ничего.
@@ -632,7 +642,10 @@ function previewAttachment(attachment, downloadUrl) {
     if (previewKind(attachment.filename)) {
       showToast("Файл слишком большой для предпросмотра — скачиваем его");
     }
-    window.open(downloadUrl, "_blank");
+    downloadAttachment(attachment, link);
+  }).catch(error => {
+    console.error("[QuestLog] Не удалось открыть вложение:", error);
+    showToast(`Не удалось открыть вложение: ${error.message || error}`);
   });
 }
 
@@ -660,10 +673,10 @@ function renderAttachments(attachments) {
     link.addEventListener("click", e => {
       e.preventDefault();
       if (!kind) {
-        window.open(downloadUrl, "_blank");
+        downloadAttachment(a, link);
         return;
       }
-      previewAttachment(a, downloadUrl);
+      previewAttachment(a, downloadUrl, link);
     });
     row.querySelector(".remove-btn").onclick = async () => {
       const taskId = openTaskId;

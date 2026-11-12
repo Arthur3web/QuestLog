@@ -60,7 +60,8 @@
           Само меню лежит в конце <body>: внутри шапки его перекрывали
           колонки доски. -->
      <button id="board-switch-btn" class="icon-btn" title="Переключить доску"
-             aria-label="Переключить доску" aria-haspopup="listbox" aria-expanded="false"><span data-icon="boards"></span></button>
+             aria-label="Переключить доску" aria-haspopup="listbox" aria-expanded="false"
+             aria-controls="board-menu"><span data-icon="boards"></span></button>
 
      <!-- Название только обозначает текущую доску. Информация о проекте
           открывается отдельной явно подписанной кнопкой рядом. -->
@@ -101,52 +102,55 @@
       <button id="task-filters-close" class="modal-close task-filters-close" type="button"
               aria-label="Закрыть фильтры"><span data-icon="close"></span></button>
     </div>
-    <label class="task-filter-field">
-      <span>Сохранённое представление</span>
-      <select id="saved-view-select" aria-label="Сохранённое представление"></select>
-    </label>
-    <div class="task-filter-grid">
+    <div class="task-filters-content">
       <label class="task-filter-field">
-        <span>Исполнитель</span>
-        <select id="task-filter-assignee">
-          <option value="">Все</option>
-          <option value="unassigned">Без исполнителя</option>
-        </select>
+        <span>Сохранённое представление</span>
+        <select id="saved-view-select" aria-label="Сохранённое представление"></select>
       </label>
-      <label class="task-filter-field">
-        <span>Приоритет</span>
-        <select id="task-filter-priority">
-          <option value="">Любой</option>
-          <option value="high">Высокий</option>
-          <option value="medium">Средний</option>
-          <option value="normal">Обычный</option>
-          <option value="low">Низкий</option>
-        </select>
-      </label>
-      <label class="task-filter-field">
-        <span>Тег содержит</span>
-        <input id="task-filter-tag" type="search" maxlength="80" autocomplete="off" placeholder="Например, Работа">
-      </label>
-      <label class="task-filter-field">
-        <span>Срок</span>
-        <select id="task-filter-due">
-          <option value="">Любой</option>
-          <option value="overdue">Просрочено</option>
-          <option value="today">На сегодня</option>
-          <option value="week">На 7 дней</option>
-          <option value="none">Без срока</option>
-        </select>
-      </label>
+      <div class="task-filter-grid">
+        <label class="task-filter-field">
+          <span>Исполнитель</span>
+          <select id="task-filter-assignee">
+            <option value="">Все</option>
+            <option value="unassigned">Без исполнителя</option>
+          </select>
+        </label>
+        <label class="task-filter-field">
+          <span>Приоритет</span>
+          <select id="task-filter-priority">
+            <option value="">Любой</option>
+            <option value="high">Высокий</option>
+            <option value="medium">Средний</option>
+            <option value="normal">Обычный</option>
+            <option value="low">Низкий</option>
+          </select>
+        </label>
+        <label class="task-filter-field">
+          <span>Тег содержит</span>
+          <input id="task-filter-tag" type="search" maxlength="80" autocomplete="off" placeholder="Например, Работа">
+        </label>
+        <label class="task-filter-field">
+          <span>Срок</span>
+          <select id="task-filter-due">
+            <option value="">Любой</option>
+            <option value="overdue">Просрочено</option>
+            <option value="today">На сегодня</option>
+            <option value="week">На 7 дней</option>
+            <option value="none">Без срока</option>
+          </select>
+        </label>
+      </div>
+      <div class="task-filter-save-row">
+        <input id="saved-view-name" type="text" maxlength="60" placeholder="Название вида" autocomplete="off">
+        <button id="saved-view-save" class="btn-primary" type="button">Сохранить вид</button>
+        <button id="saved-view-delete" class="btn-secondary" type="button" disabled>Удалить вид</button>
+      </div>
+      <p class="hint-text">Перетаскивание задач отключается, пока активны фильтры.</p>
     </div>
     <div class="task-filter-actions">
       <button id="task-filter-clear" class="btn-secondary" type="button">Сбросить</button>
-      <button id="saved-view-delete" class="btn-secondary" type="button" disabled>Удалить вид</button>
+      <button id="task-filter-done" class="btn-primary task-filter-done" type="button">Готово</button>
     </div>
-    <div class="task-filter-save-row">
-      <input id="saved-view-name" type="text" maxlength="60" placeholder="Название вида" autocomplete="off">
-      <button id="saved-view-save" class="btn-primary" type="button">Сохранить вид</button>
-    </div>
-    <p class="hint-text">Перетаскивание задач отключается, пока активны фильтры.</p>
   </section>
 </header>
 
@@ -212,7 +216,7 @@
   <div class="project-drawer-body" id="project-body" aria-busy="true">
     <p class="project-loading">Загрузка…</p>
     <div id="project-load-error" class="project-load-error" hidden>
-      <p>Не удалось загрузить данные проекта.</p>
+      <p id="project-load-error-message">Не удалось загрузить данные проекта.</p>
       <button id="project-retry" class="btn-secondary" type="button">Повторить</button>
     </div>
     <section class="project-pane" id="pane-overview" data-pane="overview"
@@ -309,12 +313,19 @@
         </div>
       </div>
       <form id="docs-new-form" class="docs-new-form" hidden>
-        <input id="docs-new-name" type="text" maxlength="120" placeholder="Название" title="Например: протокол" autocomplete="off">
+        <label class="docs-new-field">
+          <span>Название документа</span>
+          <input id="docs-new-name" type="text" maxlength="120" placeholder="Например: протокол" autocomplete="off" required>
+        </label>
+        <label class="docs-new-field">
+          <span>Содержимое</span>
+          <textarea id="docs-new-content" rows="6" placeholder="Напишите текст документа…" spellcheck="false"></textarea>
+        </label>
         <div class="docs-new-actions">
           <button type="button" id="docs-new-cancel" class="btn-secondary">Отмена</button>
           <button type="submit" id="docs-new-submit" class="btn-primary">Создать</button>
         </div>
-        <p class="hint-text docs-new-hint">Формат подставится сам — это .md, обычный текстовый файл в папке проекта.</p>
+        <p class="hint-text docs-new-hint">Создаётся файл Markdown (.md), который можно открыть и редактировать в QuestLog.</p>
       </form>
       <label class="upload-btn project-upload">
         + загрузить файл
@@ -323,6 +334,26 @@
       <p id="docs-drop-hint" class="attachment-drop-hint hint-text">Отпустите файлы, чтобы загрузить их в документацию проекта</p>
       <p id="docs-status" class="hint-text project-status" hidden></p>
       <div id="docs-list" class="docs-list"></div>
+    </section>
+  </div>
+  <div id="doc-actions-sheet" class="doc-actions-sheet hidden">
+    <div class="doc-actions-backdrop" data-doc-action-close></div>
+    <section class="doc-actions-panel" role="dialog" aria-modal="true"
+             aria-labelledby="doc-actions-heading">
+      <div class="doc-actions-heading">
+        <div>
+          <h3 id="doc-actions-heading">Действия с файлом</h3>
+          <p id="doc-actions-filename" class="doc-actions-filename"></p>
+        </div>
+        <button class="modal-close" type="button" data-doc-action-close
+                aria-label="Закрыть действия с файлом"><span data-icon="close"></span></button>
+      </div>
+      <div class="doc-actions-sheet-buttons">
+        <button class="btn-secondary" type="button" data-doc-action="open"><span data-icon="eye"></span> Открыть</button>
+        <button class="btn-secondary" type="button" data-doc-action="download"><span data-icon="download"></span> Скачать</button>
+        <button class="btn-secondary" type="button" data-doc-action="rename"><span data-icon="edit"></span> Переименовать</button>
+        <button class="btn-danger" type="button" data-doc-action="delete"><span data-icon="trash"></span> Удалить</button>
+      </div>
     </section>
   </div>
 </aside>
@@ -347,7 +378,7 @@
         <h3 id="mobile-settings-heading" class="mobile-tools-group-title">Настройки</h3>
         <div class="mobile-setting-grid">
           <label class="mobile-setting-field identity-field">
-            <span class="setting-label-desktop">Я:</span>
+            <span class="setting-label-desktop">Пользователь:</span>
             <span class="setting-label-mobile">Работаю как</span>
             <select id="current-user-select" aria-label="Текущий пользователь"></select>
           </label>
@@ -442,10 +473,10 @@
         <label class="tm-field">
           <span>Приоритет</span>
           <select id="tm-priority">
-            <option value="high" data-icon-text="priorityHigh">Высокий</option>
-            <option value="medium" data-icon-text="priorityMedium">Средний</option>
-            <option value="normal" data-icon-text="priorityNormal">Обычный</option>
-            <option value="low" data-icon-text="priorityLow">Низкий</option>
+            <option value="high">Высокий</option>
+            <option value="medium">Средний</option>
+            <option value="normal">Обычный</option>
+            <option value="low">Низкий</option>
           </select>
         </label>
         <label class="tm-field">
@@ -655,7 +686,6 @@
 <!-- Attachment preview lightbox: картинки, PDF и текстовые файлы -->
 <div id="attachment-lightbox" class="lightbox-overlay hidden">
   <div class="lightbox-content">
-    <button class="lightbox-close" id="lightbox-close" title="Закрыть"><span data-icon="close"></span></button>
     <div class="lightbox-head">
       <span id="lightbox-name" class="lightbox-name"></span>
       <div id="lightbox-edit-actions" class="lightbox-edit-actions" hidden>
@@ -663,6 +693,7 @@
         <button id="lightbox-save" class="btn-primary" type="button">Сохранить</button>
       </div>
       <button id="lightbox-edit" class="btn-secondary" type="button" hidden><span data-icon="edit"></span> Править</button>
+      <button class="lightbox-close" id="lightbox-close" type="button" title="Закрыть" aria-label="Закрыть"><span data-icon="close"></span></button>
     </div>
     <img id="lightbox-image" src="" alt="Превью" hidden>
     <iframe id="lightbox-frame" class="lightbox-frame" title="Просмотр документа" hidden></iframe>
@@ -712,9 +743,9 @@
 
 <!-- Список досок. Лежит вне шапки: внутри .topbar его перекрывал
      контент доски, несмотря на z-index. Позиция считается из JS. -->
-<ul id="board-menu" class="board-menu hidden" role="listbox"></ul>
+<ul id="board-menu" class="board-menu hidden" role="listbox" aria-label="Выбрать доску"></ul>
 
-<div id="toast" class="toast hidden"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script type="module" src="/static/js/ui/main.js"></script>
 </body>

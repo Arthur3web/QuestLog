@@ -10,6 +10,7 @@
 
 import { byId } from "./dom.js";
 import { openOverlay, closeOverlay } from "./modal.js";
+import { showToast } from "./toast.js";
 
 const IMAGE_PREVIEW_RE = /\.(jpg|jpeg|png|gif|webp|svg|bmp|ico)$/i;
 const PDF_PREVIEW_RE = /\.pdf$/i;
@@ -31,6 +32,7 @@ export function isLightboxOpen() {
 }
 
 function resetLightboxMedia() {
+  byId("attachment-lightbox").classList.remove("is-editing");
   const image = byId("lightbox-image");
   const frame = byId("lightbox-frame");
   const text = byId("lightbox-text");
@@ -100,7 +102,7 @@ export async function openFileLightbox({ url, filename, size_bytes, editor }) {
       text.textContent = await res.text();
     } catch (e) {
       closeFileLightbox();
-      return false;
+      throw e;
     }
   }
   return true;
@@ -110,22 +112,29 @@ export async function openFileLightbox({ url, filename, size_bytes, editor }) {
 // чтобы не плодить второе окно поверх первого.
 let activeEditor = null;
 
-function enterEditMode() {
+async function enterEditMode() {
   if (!activeEditor) return;
   const text = byId("lightbox-text");
   const editor = byId("lightbox-editor");
-  // Правка всегда стартует от того, что лежит на диске сейчас: заодно
-  // вызывающий запомнит отпечаток файла, по которому потом проверит сохранение.
-  Promise.resolve(activeEditor.load()).then((fresh) => {
+  const editButton = byId("lightbox-edit");
+  editButton.disabled = true;
+  try {
+    // Правка всегда стартует от того, что лежит на диске сейчас: заодно
+    // вызывающий запомнит отпечаток файла, по которому потом проверит сохранение.
+    const fresh = await activeEditor.load();
     editor.value = typeof fresh === "string" ? fresh : text.textContent;
-  }).catch(() => {
-    editor.value = text.textContent;
-  });
-  text.hidden = true;
-  editor.hidden = false;
-  byId("lightbox-edit").hidden = true;
-  byId("lightbox-edit-actions").hidden = false;
-  editor.focus();
+    text.hidden = true;
+    editor.hidden = false;
+    editButton.hidden = true;
+    byId("attachment-lightbox").classList.add("is-editing");
+    byId("lightbox-edit-actions").hidden = false;
+    editor.focus();
+  } catch (error) {
+    console.error("[QuestLog] Не удалось загрузить текст для редактирования:", error);
+    showToast(`Не удалось открыть документ для редактирования: ${error.message || error}`);
+  } finally {
+    editButton.disabled = false;
+  }
 }
 
 function leaveEditMode() {
@@ -133,6 +142,7 @@ function leaveEditMode() {
   const editor = byId("lightbox-editor");
   editor.hidden = true;
   text.hidden = false;
+  byId("attachment-lightbox").classList.remove("is-editing");
   byId("lightbox-edit").hidden = !activeEditor;
   byId("lightbox-edit-actions").hidden = true;
 }

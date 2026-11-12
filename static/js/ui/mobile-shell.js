@@ -67,7 +67,10 @@ export function bindMobileShell() {
   backdrop.addEventListener("click", () => setOpen(false));
   panel.addEventListener("click", event => {
     const button = event.target.closest("button");
-    if (button && button.id !== "mobile-tools-close") {
+    // На мобильном тап по действию в выезжающей панели закрывает её. На
+    // десктопе та же панель — постоянно видимая часть футера, и закрывать
+    // её нельзя: вместе с ней пропадают «Мои задачи», «Участники» и копии.
+    if (button && button.id !== "mobile-tools-close" && media.matches) {
       setOpen(false);
     }
   }, true);

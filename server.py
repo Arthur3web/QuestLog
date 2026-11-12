@@ -19,6 +19,7 @@ import os
 import re
 import sqlite3
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import html
@@ -169,6 +170,64 @@ os.makedirs(DOC_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BACKUP_BYTES + 1024 * 1024
+
+
+# Приложение живёт на петлевом адресе и не должно отвечать чужому домену:
+# иначе страница, чей DNS указывает на 127.0.0.1 (DNS rebinding), читала бы
+# базу как «свой» сайт. Если приложение открывают через туннель, его домен
+# перечисляют в QUESTLOG_ALLOWED_HOSTS через запятую.
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+ALLOWED_HOSTS = LOOPBACK_HOSTS | {
+    item.strip().lower()
+    for item in os.environ.get("QUESTLOG_ALLOWED_HOSTS", "").split(",")
+    if item.strip()
+}
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _host_without_port():
+    """Хост запроса без порта: [::1]:8420 → [::1], 127.0.0.1:8420 → 127.0.0.1."""
+    host = (request.host or "").strip().lower()
+    if host.startswith("["):
+        return host.split("]")[0] + "]"
+    return host.rsplit(":", 1)[0]
+
+
+def _is_same_origin():
+    """Запрос пришёл со страницы этого же сервера, а не с чужого сайта.
+
+    Браузер присылает Sec-Fetch-Site у всех запросов, Origin — у
+    POST/PUT/DELETE, Referer — как запасной вариант. Запросы без этих
+    заголовков (curl, тесты, встроенное окно, где браузер их не шлёт)
+    считаем своими: из чужой страницы такие заголовки не подделать,
+    а лишние отказы ломали бы обычные сценарии.
+    """
+    site = (request.headers.get("Sec-Fetch-Site") or "").lower()
+    if site and site not in ("same-origin", "none"):
+        return False
+    host = (request.host or "").lower()
+    origin = request.headers.get("Origin")
+    if origin:
+        return urllib.parse.urlsplit(origin).netloc.lower() == host
+    referer = request.headers.get("Referer")
+    if referer:
+        return urllib.parse.urlsplit(referer).netloc.lower() == host
+    return True
+
+
+@app.before_request
+def guard_local_requests():
+    """Принимать запросы только со своего адреса.
+
+    Без этой проверки любая открытая в браузере страница могла бы
+    отправить форму на 127.0.0.1 и, например, восстановить базу из
+    своего архива: CORS такие POST-запросы не останавливает.
+    """
+    if _host_without_port() not in ALLOWED_HOSTS:
+        return jsonify({"error": "Запрос по чужому адресу отклонён"}), 403
+    if request.method in MUTATING_METHODS and not _is_same_origin():
+        return jsonify({"error": "Запрос с другого сайта отклонён"}), 403
+    return None
 
 
 @app.before_request
@@ -511,8 +570,20 @@ def init_db():
 # ============================================================
 # Serializers
 # ============================================================
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def safe_color(value, fallback=None):
+    """Цвет только в виде #rrggbb: он попадает в style="background:…" и
+    иначе мог бы вырваться из атрибута в разметку."""
+    match = HEX_COLOR_RE.match((value or "").strip())
+    if match:
+        return match.group(0).lower()
+    return fallback or DEFAULT_COLORS[0]
+
+
 def user_dict(row):
-    return {"id": row["id"], "name": row["name"], "color": row["color"]}
+    return {"id": row["id"], "name": row["name"], "color": safe_color(row["color"])}
 
 
 def task_dict(row, comments_count=0, attachments_count=0, subtasks_total=0, subtasks_done=0, time_spent_seconds=0, timer_running=False):
@@ -765,20 +836,63 @@ def static_files(path):
 # ============================================================
 # Backups
 # ============================================================
+class BackupArchiveFile:
+    """Файл готовой копии, удаляющий свою временную папку при закрытии.
+
+    send_file() отдаёт файл в режиме direct_passthrough: сервер закрывает
+    обёртку файла, а не объект Response, поэтому Response.call_on_close()
+    в этом режиме не вызывается.
+    """
+
+    def __init__(self, path, directory):
+        self._file = open(path, "rb")
+        self._directory = directory
+
+    def read(self, size=-1):
+        return self._file.read(size)
+
+    def seekable(self):
+        return True
+
+    def seek(self, offset, whence=0):
+        return self._file.seek(offset, whence)
+
+    def tell(self):
+        return self._file.tell()
+
+    def close(self):
+        try:
+            self._file.close()
+        finally:
+            shutil.rmtree(self._directory, ignore_errors=True)
+
+
+def cleanup_export_directories(max_age_seconds=12 * 60 * 60):
+    """Убирает папки выгрузок, оставшиеся от прерванных скачиваний."""
+    cutoff = time.time() - max_age_seconds
+    for path in Path(APP_DIR).glob("questlog-export-*"):
+        try:
+            if path.is_dir() and path.stat().st_mtime < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            continue
+
+
 @app.route("/api/backups", methods=["POST"])
 def download_backup():
     """Create a consistent, downloadable archive of the local application data."""
+    cleanup_export_directories()
     temp_dir = tempfile.mkdtemp(prefix="questlog-export-", dir=APP_DIR)
     archive_path = os.path.join(temp_dir, "QuestLog-backup.zip")
     try:
         create_backup(DB_PATH, ATTACH_DIR, DOC_DIR, archive_path)
         response = send_file(
-            archive_path,
+            BackupArchiveFile(archive_path, temp_dir),
             mimetype="application/zip",
             as_attachment=True,
             download_name="QuestLog-backup.zip",
         )
-        response.call_on_close(lambda: shutil.rmtree(temp_dir, ignore_errors=True))
+        response.content_length = os.path.getsize(archive_path)
         return response
     except (OSError, sqlite3.Error):
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -1104,11 +1218,6 @@ def _project_report_data(board_id):
     }
 
 
-@app.route("/api/boards/<int:board_id>/report")
-def project_report(board_id):
-    return jsonify(_project_report_data(board_id))
-
-
 @app.route("/api/boards/<int:board_id>/report.html")
 def project_report_page(board_id):
     """Отчёт одной страницей: открывается во вкладке, печатается в PDF
@@ -1186,8 +1295,8 @@ def _report_page(board_id, theme="retro", standalone=False):
     ) or '      <tr><td colspan="3" class="report-empty">Задачи ещё не назначены</td></tr>'
 
     priority_rows = "".join(
-        f"""      <li class="report-chip-row"><span class="report-priority priority-{key}">
-          {esc(PRIORITY_LABELS.get(key, key))}</span><b>{count}</b></li>"""
+        f"""      <li class="report-chip-row"><span class="report-priority">
+          <span class="priority-mark priority-{key}" aria-hidden="true"></span>{esc(PRIORITY_LABELS.get(key, key))}</span><b>{count}</b></li>"""
         for key, count in data["by_priority"].items()
         if count
     ) or '      <li class="report-empty">Нет задач</li>'
@@ -1774,47 +1883,6 @@ def _events_markdown(events, users):
     return "\n".join(lines)
 
 
-@app.route("/api/boards/<int:board_id>/documents/archive")
-def download_project_archive(board_id):
-    """Вся документация проекта одним архивом: описание, обновления и файлы."""
-    db = get_db()
-    board = db.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
-    if not board:
-        abort(404)
-    documents = db.execute(
-        "SELECT * FROM project_documents WHERE board_id=? ORDER BY created_at, id", (board_id,)
-    ).fetchall()
-    updates = db.execute(
-        "SELECT * FROM project_updates WHERE board_id=? ORDER BY entry_date DESC, id DESC",
-        (board_id,),
-    ).fetchall()
-
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "описание.txt",
-            board["description"] or f"Проект «{board['name']}». Описание пока не заполнено.",
-        )
-        changelog = _project_changelog_text(updates)
-        archive.writestr("обновления.md", changelog or "Обновлений пока нет.")
-        taken = set()
-        folder = document_dir(board_id)
-        for doc in documents:
-            path = os.path.join(folder, doc["stored_name"])
-            if not os.path.exists(path):
-                continue  # файл могли удалить с диска вручную — не ломаем архив
-            # Имя в архиве — только базовое, без пути: иначе файл с именем
-            # «../../что-то» распаковался бы вне папки (Zip Slip).
-            archive.write(path, f"документы/{unique_archive_name(doc['filename'], taken)}")
-    buffer.seek(0)
-    return send_file(
-        buffer,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=f"{safe_document_name(board['name']) or 'проект'}-документация.zip",
-    )
-
-
 # ------------------------------------------------------------
 # Публичный доступ по ссылке
 # ------------------------------------------------------------
@@ -1823,12 +1891,15 @@ def public_response_headers(response):
     """Заголовки публичной страницы документации.
 
     nosniff — чтобы браузер не стал догадываться о типе файла и не
-    исполнил его как скрипт; no-store — чтобы закрытая или переименованная
-    документация не осталась в кэше браузера или прокси. Остальным
-    ответам приложения эти заголовки не нужны, поэтому и не трогаем их.
+    исполнил его как скрипт; он же нужен скачиваемым файлам, иначе
+    браузер может открыть вложение как страницу. no-store — чтобы
+    закрытая или переименованная документация не осталась в кэше
+    браузера или прокси. Остальным ответам приложения эти заголовки
+    не нужны, поэтому и не трогаем их.
     """
-    if request.path.startswith("/public/"):
+    if request.path.startswith(("/public/", "/api/attachments/", "/api/project-documents/")):
         response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.path.startswith("/public/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -2879,7 +2950,11 @@ def upload_attachment(task_id):
     if not file.filename:
         return jsonify({"error": "Пустое имя файла"}), 400
 
-    original_name = file.filename
+    # Имя приходит от клиента: убираем путь и служебные символы, иначе оно
+    # попадёт в заголовок скачивания и в разметку как есть.
+    original_name = safe_document_name(file.filename)
+    if not original_name:
+        return jsonify({"error": "Пустое имя файла"}), 400
     ext = os.path.splitext(original_name)[1]
     stored_name = f"{uuid.uuid4().hex}{ext}"
     dest_path = os.path.join(ATTACH_DIR, stored_name)
@@ -3074,7 +3149,11 @@ def update_time_entry(entry_id):
     if "description" in data:
         fields["description"] = data["description"] or ""
     if "duration_seconds" in data:
-        fields["duration_seconds"] = max(0, int(data["duration_seconds"]))
+        try:
+            seconds = int(data["duration_seconds"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "Некорректная длительность"}), 400
+        fields["duration_seconds"] = max(0, seconds)
     if "started_at" in data and data["started_at"]:
         fields["started_at"] = data["started_at"]
     if "stopped_at" in data:
@@ -3107,7 +3186,7 @@ def create_user():
         return jsonify({"error": "Имя обязательно"}), 400
     db = get_db()
     count = db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
-    color = data.get("color") or DEFAULT_COLORS[count % len(DEFAULT_COLORS)]
+    color = safe_color(data.get("color"), DEFAULT_COLORS[count % len(DEFAULT_COLORS)])
     cur = db.execute(
         "INSERT INTO users (name, color, created_at) VALUES (?,?,?)", (name, color, now_iso())
     )

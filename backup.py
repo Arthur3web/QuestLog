@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 import threading
 import zipfile
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 
 MANIFEST_NAME = "manifest.json"
@@ -52,7 +53,7 @@ def create_backup(
         try:
             source = sqlite3.connect(str(db_path), timeout=10)
             try:
-                with sqlite3.connect(str(db_snapshot)) as snapshot:
+                with closing(sqlite3.connect(str(db_snapshot))) as snapshot:
                     source.backup(snapshot)
             finally:
                 source.close()
@@ -286,7 +287,7 @@ def restore_backup(
             )
             create_backup(db_path, attachments_dir, documents_dir, safety_backup)
 
-            with sqlite3.connect(str(previous_db)) as previous:
+            with closing(sqlite3.connect(str(previous_db))) as previous:
                 live_db.backup(previous)
 
             attachments_dir = Path(attachments_dir)
@@ -307,14 +308,14 @@ def restore_backup(
                 os.replace(new_documents, documents_dir)
                 installed_documents = True
 
-                with sqlite3.connect(str(snapshot)) as source:
+                with closing(sqlite3.connect(str(snapshot))) as source:
                     source.backup(live_db)
                 if database_migration is not None:
                     database_migration(live_db)
                 live_db.commit()
             except Exception:
                 try:
-                    with sqlite3.connect(str(previous_db)) as source:
+                    with closing(sqlite3.connect(str(previous_db))) as source:
                         source.backup(live_db)
                     live_db.commit()
                 finally:

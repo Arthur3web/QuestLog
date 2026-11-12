@@ -48,6 +48,7 @@ export function renderBoardMenu() {
     const li = document.createElement("li");
     li.className = "board-menu-item" + (b.id === currentBoardId ? " active" : "");
     li.setAttribute("role", "option");
+    li.tabIndex = -1;
     li.setAttribute("aria-selected", String(b.id === currentBoardId));
     li.dataset.boardId = b.id;
     li.textContent = b.name;
@@ -65,6 +66,9 @@ function openBoardMenu() {
   // Сначала показываем, чтобы измерить реальный размер.
   menu.classList.remove("hidden");
   btn.setAttribute("aria-expanded", "true");
+  const items = [...menu.querySelectorAll('[role="option"]')];
+  const selected = items.find(item => item.getAttribute("aria-selected") === "true") || items[0];
+  items.forEach(item => { item.tabIndex = item === selected ? 0 : -1; });
 
   const r = btn.getBoundingClientRect();
   const mw = menu.offsetWidth;
@@ -78,6 +82,7 @@ function openBoardMenu() {
 
   menu.style.left = `${Math.round(left)}px`;
   menu.style.top = `${Math.round(top)}px`;
+  if (selected) selected.focus();
 }
 
 export function closeBoardMenu() {
@@ -91,9 +96,17 @@ export function closeBoardMenu() {
 async function switchBoard(boardId) {
   closeBoardMenu();
   if (boardId === currentBoardId) return;
+  const previousBoardId = currentBoardId;
   setCurrentBoardId(boardId);
   renderBoardTitle();
-  await loadState();
+  try {
+    await loadState();
+  } catch (error) {
+    setCurrentBoardId(previousBoardId);
+    renderBoardTitle();
+    renderBoardMenu();
+    showToast(`Не удалось переключить доску: ${error.message || error}`);
+  }
 }
 
 // Переключение доски из палитры команд: тот же путь, что и через меню.
@@ -118,14 +131,35 @@ async function createBoardFromModal() {
   const input = byId("new-board-name");
   const name = input.value.trim();
   if (!name) return;
-  const board = await API.post("/api/boards", { name });
+  const button = byId("create-board-btn");
+  button.disabled = true;
+  const previousBoardId = currentBoardId;
+  let board;
+  try {
+    board = await API.post("/api/boards", { name });
+  } catch (error) {
+    showToast(`Не удалось создать доску: ${error.message || error}`);
+    button.disabled = false;
+    updateCreateBoardButtonState();
+    return;
+  }
   pushBoard(board);
   setCurrentBoardId(board.id);
   input.value = "";
   hideModal("board-modal");
   renderBoardTitle();
   renderBoardMenu();
-  await loadState();
+  try {
+    await loadState();
+  } catch (error) {
+    setCurrentBoardId(previousBoardId);
+    renderBoardTitle();
+    renderBoardMenu();
+    console.error("[QuestLog] Доска создана, но её состояние не загрузилось:", error);
+    showToast(`Доска создана, но не удалось открыть её: ${error.message || error}`);
+  } finally {
+    updateCreateBoardButtonState();
+  }
 }
 
 // ------------------------------------------------------------
@@ -152,6 +186,25 @@ export function bindBoards() {
     const item = e.target.closest(".board-menu-item");
     if (item) switchBoard(Number(item.dataset.boardId));
   });
+  byId("board-menu").addEventListener("keydown", e => {
+    const items = [...byId("board-menu").querySelectorAll('[role="option"]')];
+    const current = items.indexOf(document.activeElement);
+    if (!items.length || current < 0) return;
+    let next = current;
+    if (e.key === "ArrowDown") next = (current + 1) % items.length;
+    else if (e.key === "ArrowUp") next = (current - 1 + items.length) % items.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      switchBoard(Number(items[current].dataset.boardId));
+      return;
+    } else return;
+    e.preventDefault();
+    items[current].tabIndex = -1;
+    items[next].tabIndex = 0;
+    items[next].focus();
+  });
 
   // Клик вне меню закрывает его.
   document.addEventListener("click", e => {
@@ -160,12 +213,17 @@ export function bindBoards() {
     closeBoardMenu();
   });
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && boardMenuOpen) closeBoardMenu();
+    if (e.key === "Escape" && boardMenuOpen) {
+      closeBoardMenu();
+      byId("board-switch-btn").focus();
+    }
   });
   window.addEventListener("resize", closeBoardMenu);
   // Меню закреплено на экране (position: fixed) — при прокрутке оно бы
   // осталось на месте и потеряло связь с кнопкой, поэтому закрываем.
-  window.addEventListener("scroll", closeBoardMenu, true);
+  window.addEventListener("scroll", event => {
+    if (event.target !== byId("board-menu")) closeBoardMenu();
+  }, true);
 
   byId("new-board-btn").addEventListener("click", openBoardModal);
   byId("create-board-btn").addEventListener("click", createBoardFromModal);
