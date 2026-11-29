@@ -27,7 +27,6 @@ export const TAG_PRESETS = [
 // Ключи, под которыми настройки пользователя лежат в localStorage
 export const LS_KEYS = {
   boardId: "tb_board_id",
-  currentUser: "tb_current_user",
   theme: "tb_theme",
   taskViews: "tb_task_views_",
 };

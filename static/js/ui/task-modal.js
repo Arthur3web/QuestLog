@@ -14,7 +14,7 @@ import { TAG_PRESETS } from "../core/config.js";
 import {
   state, userById,
   openTaskId, openTaskSnapshot,
-  currentUserId, setCurrentUserId,
+  currentUserId,
   currentBoardId,
   setOpenTask, clearOpenTask,
 } from "../domain/store.js";
@@ -83,10 +83,6 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
     column_id: String(task.column_id),
   });
   updateSaveButtonState();
-
-  const authorSel = byId("tm-comment-author");
-  authorSel.innerHTML = state.users.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
-  authorSel.value = currentUserId || (state.users[0] && state.users[0].id) || "";
 
   byId("tm-comment-text").value = "";
   updateCommentSubmitState();
@@ -158,7 +154,6 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
 export async function openNewTaskModal({ dueDate = "" } = {}) {
   if (!(await mayDiscardTaskModal())) return;
   creatingNew = true;
-  if (!currentUserId && state.users.length) setCurrentUserId(state.users[0].id);
   const col = state.columns.find(c => !c.is_done_state) || state.columns[0];
   createDefaults = { column_id: col ? String(col.id) : "", dueDate };
   createSubtasks = [];
@@ -838,9 +833,7 @@ export async function submitCommentFromModal() {
   const text = byId("tm-comment-text").value.trim();
   if (!text || !openTaskId) return;
   const taskId = openTaskId;
-  const userId = Number(byId("tm-comment-author").value);
-  setCurrentUserId(userId);
-  await API.post(`/api/tasks/${taskId}/comments`, { user_id: userId, text });
+  await API.post(`/api/tasks/${taskId}/comments`, { text });
   if (taskId !== openTaskId) return;
   byId("tm-comment-text").value = "";
   updateCommentSubmitState();
@@ -948,13 +941,9 @@ async function toggleTimerFromModal() {
   if (!taskId) return;
   const task = await API.get(`/api/tasks/${taskId}`);
   if (task.timer_running) {
-
     await API.post(`/api/tasks/${taskId}/timer/stop`, {});
   } else {
-    const userId = currentUserId || (state.users[0] && state.users[0].id);
-    if (!userId) { showToast("Сначала выберите участника («Я:»)"); return; }
-    setCurrentUserId(userId);
-    await API.post(`/api/tasks/${taskId}/timer/start`, { user_id: userId });
+    await API.post(`/api/tasks/${taskId}/timer/start`, {});
   }
   const fresh = await API.get(`/api/tasks/${taskId}`);
   renderTimeTracking(fresh);

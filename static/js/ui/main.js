@@ -11,15 +11,16 @@
 //   task-modal — модалка задачи (подзадачи, файлы, комментарии)
 //   state-loader — загрузка состояния доски (domain/)
 //   calendar   — панель календаря
-//   people     — участники и «Я:»
+//   auth       — вход, регистрация и текущая учётная запись
+//   users      — панель пользователей и ролей (для администратора)
 //   project-drawer  — панель проекта: обзор, обновления, документы
 // ==========================================================
 
 import { byId } from "../core/dom.js";
 import { renderIcons } from "../core/icons.js";
 import {
-  state, boards, currentBoardId, currentUserId, onlyMine,
-  setCurrentUserId, setCurrentBoardId, setSearchQuery, setOnlyMine,
+  boards, currentBoardId, onlyMine,
+  setCurrentUser, setCurrentBoardId, setSearchQuery, setOnlyMine,
 } from "../domain/store.js";
 import { API } from "../core/api.js";
 import { showToast } from "../core/toast.js";
@@ -31,7 +32,10 @@ import { bindContextMenu } from "./task-card.js";
 import { loadState } from "../domain/state-loader.js";
 import { openTaskModal, bindTaskModal, openNewTaskModal } from "./task-modal.js";
 import { bindCalendar } from "./calendar.js";
-import { bindPeople } from "./people.js";
+import { bindUsers } from "./users.js";
+import {
+  ensureAuthenticated, renderSessionUser, bindSessionActions, bindPasswordChange,
+} from "./auth.js";
 import { bindBulkMove } from "./bulk-move.js";
 import { attachDatePicker, bindDatePickers } from "./date-picker.js";
 import { applyTheme, bindTheme, currentTheme } from "./theme.js";
@@ -50,6 +54,17 @@ async function boot() {
   // здесь повторяем: если в localStorage лежало устаревшее значение темы,
   // атрибут нормализуется к доступной теме.
   applyTheme(currentTheme());
+  let user;
+  try {
+    user = await ensureAuthenticated();
+  } catch (e) {
+    showToast("Сервер недоступен. Запустите server.py или desktop.py.");
+    return;
+  }
+  // Показан экран входа: доска останется пустой до перезагрузки после входа.
+  if (!user) return;
+  setCurrentUser(user);
+  renderSessionUser();
   try {
     await fetchBoards();
   } catch (e) {
@@ -135,7 +150,9 @@ function bindGlobalEvents() {
   bindContextMenu();
   bindTaskModal();
   bindCalendar();
-  bindPeople();
+  bindUsers();
+  bindSessionActions();
+  bindPasswordChange();
   bindBoards();
   bindBulkMove();
   bindTheme();
@@ -190,7 +207,6 @@ function showAppVersion() {
 // при включённом фильтре «Мои задачи» карточка была бы невидимой.
 // ------------------------------------------------------------
 export async function createAndOpenTask() {
-  if (!currentUserId && state.users.length) setCurrentUserId(state.users[0].id);
   await openNewTaskModal();
 }
 

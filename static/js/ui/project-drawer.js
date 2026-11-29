@@ -16,7 +16,7 @@ import { showToast } from "../core/toast.js";
 import { copyText } from "../core/clipboard.js";
 import { downloadFile } from "../core/download.js";
 import { isModalOpen } from "../core/modal.js";
-import { currentBoardId } from "../domain/store.js";
+import { currentBoardId, isAdmin } from "../domain/store.js";
 import { onStateLoaded } from "../domain/state-loader.js";
 import { currentBoard, renameBoard } from "./boards.js";
 import { availableThemes, currentTheme } from "./theme.js";
@@ -133,9 +133,15 @@ function renderOverview() {
   if (document.activeElement !== desc) desc.value = project.description;
   updateDescSaveState();
 
+  // Публичная ссылка выкладывает данные проекта наружу, поэтому
+  // включать её может только администратор. Участник видит текущее
+  // состояние и уже опубликованную ссылку, но не переключатель.
+  const canShare = isAdmin();
   document.querySelectorAll('input[name="project-access"]').forEach((radio) => {
     radio.checked = radio.value === (project.docs_public ? "public" : "private");
+    radio.disabled = !canShare;
   });
+  byId("project-access-note").hidden = canShare;
 
   byId("project-share").hidden = !project.docs_public;
   if (project.docs_public && byId("project-share-url").dataset.token !== (project.public_token || "")) {

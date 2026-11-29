@@ -13,16 +13,10 @@
 // списку досок в шапке.
 // ==========================================================
 
-import { API, setActorId } from "../core/api.js";
-import {
-  state,
-  currentBoardId,
-  currentUserId,
-  setState,
-  setCurrentUserId,
-} from "./store.js";
+import { API } from "../core/api.js";
+import { state, currentBoardId, setState, setCurrentUser } from "./store.js";
 import { renderBoard } from "../ui/board.js";
-import { renderIdentitySelect } from "../ui/people.js";
+import { renderSessionUser } from "../ui/auth.js";
 
 const afterLoadCallbacks = [];
 
@@ -33,16 +27,8 @@ export function onStateLoaded(fn) {
 
 export async function loadState() {
   setState(await API.get(`/api/state?board_id=${currentBoardId}`));
-  if (
-    (!currentUserId || !state.users.some(user => user.id === currentUserId)) &&
-    state.users.length
-  ) {
-    setCurrentUserId(state.users[0].id);
-  }
-  // Подставляем автора в изменяющие запросы — по нему сервер подписывает
-  // события ленты проекта.
-  setActorId(currentUserId);
-  renderIdentitySelect();
+  if (state.current_user) setCurrentUser(state.current_user);
+  renderSessionUser();
   afterLoadCallbacks.forEach(fn => fn());
   renderBoard();
 }

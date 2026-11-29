@@ -18,7 +18,11 @@ function readNumber(key) {
 }
 
 export let currentBoardId = readNumber(LS_KEYS.boardId);
-export let currentUserId = readNumber(LS_KEYS.currentUser);
+
+// Вошедшая учётная запись и её id: id нужен фильтру «Мои задачи».
+// Вход проверяет сервер, поэтому подменить пользователя из интерфейса нельзя.
+export let currentUser = null;
+export let currentUserId = null;
 
 export let openTaskId = null;
 export let openTaskSnapshot = null; // поля задачи на момент открытия/сохранения
@@ -44,9 +48,13 @@ export function setCurrentBoardId(id) {
   localStorage.setItem(LS_KEYS.boardId, id);
 }
 
-export function setCurrentUserId(id) {
-  currentUserId = id;
-  localStorage.setItem(LS_KEYS.currentUser, id);
+export function setCurrentUser(user) {
+  currentUser = user || null;
+  currentUserId = user ? user.id : null;
+}
+
+export function isAdmin() {
+  return Boolean(currentUser && currentUser.role === "admin");
 }
 
 export function setOpenTask(taskId, snapshot) {

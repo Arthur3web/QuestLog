@@ -40,12 +40,14 @@ def test_description_saved_and_read_back(client, board):
     assert project_of(client, board_id)["project"]["description"] == "Ревизия коробки"
 
 
-def test_description_survives_reload(client, board):
+def test_description_survives_reload(client, board, fresh_client):
     """Описание лежит в БД, а не в памяти сервера: новый клиент его видит."""
     board_id, _ = board
     client.put(f"/api/boards/{board_id}", json={"description": "Проверка после перезагрузки"})
-    with client.application.test_client() as fresh:
-        assert project_of(fresh, board_id)["project"]["description"] == "Проверка после перезагрузки"
+    assert (
+        project_of(fresh_client, board_id)["project"]["description"]
+        == "Проверка после перезагрузки"
+    )
 
 
 def test_rename_still_works_and_name_is_untouched_by_description(client, board):
@@ -147,15 +149,28 @@ def test_updates_do_not_leak_between_boards(client, board):
     assert client.post("/api/boards/999999/updates", json={"title": "нет"}).status_code == 404
 
 
-def test_update_author_is_kept_but_survives_user_removal(client, board):
+def test_update_author_is_signed_in_user(client, board, admin_id):
+    """Автора обновления сервер берёт из сессии, а не из тела запроса."""
     board_id, _ = board
-    author = client.post("/api/users", json={"name": "Редактор"}).get_json()["id"]
     update = client.post(
-        f"/api/boards/{board_id}/updates", json={"title": "Правка", "user_id": author}
+        f"/api/boards/{board_id}/updates", json={"title": "Правка", "user_id": 999}
     ).get_json()
-    assert update["user_id"] == author
+    assert update["user_id"] == admin_id
 
-    client.delete(f"/api/users/{author}")
+
+def test_update_author_survives_user_removal(client, board, make_user):
+    board_id, _ = board
+    author = make_user("Редактор")
+    author_client = server.app.test_client()
+    login = author_client.post(
+        "/api/auth/login",
+        json={"email": author["email"], "password": "questlog-pass"},
+    )
+    assert login.status_code == 200
+    author_client.post(f"/api/boards/{board_id}/updates", json={"title": "От автора"})
+    assert project_of(client, board_id)["updates"][0]["user_id"] == author["id"]
+
+    client.delete(f"/api/admin/users/{author['id']}")
     assert project_of(client, board_id)["updates"][0]["user_id"] is None
 
 
@@ -434,13 +449,12 @@ def events_of(client, board_id):
     return client.get(f"/api/boards/{board_id}/events").get_json()
 
 
-def test_event_written_with_author_from_header(client, board):
-    """Кто сделал — берётся из заголовка, который шлёт фронтенд."""
+def test_event_written_with_author_from_session(client, board, admin_id):
+    """Кто сделал — вошедшая учётная запись."""
     board_id, cols = board
     res = client.post(
-        f"/api/tasks",
+        "/api/tasks",
         json={"board_id": board_id, "column_id": cols["Бэклог"], "title": "Собрать смету"},
-        headers={"X-QuestLog-User": "1"},
     )
     assert res.status_code == 201
 
@@ -449,17 +463,7 @@ def test_event_written_with_author_from_header(client, board):
     latest = events[0]
     assert latest["kind"] == "task_created"
     assert "Собрать смету" in latest["text"]
-    assert latest["user_id"] == 1
-
-
-def test_event_without_author_stays_anonymous(client, board):
-    board_id, cols = board
-    client.post(
-        f"/api/tasks",
-        json={"board_id": board_id, "column_id": cols["Бэклог"], "title": "Без автора"},
-    )
-    latest = events_of(client, board_id)[0]
-    assert latest["user_id"] is None
+    assert latest["user_id"] == admin_id
 
 
 def test_task_lifecycle_events(client, board):
@@ -562,15 +566,21 @@ def test_events_do_not_leak_between_boards(client, board):
     assert client.get("/api/boards/999999/events").status_code == 404
 
 
-def test_event_author_survives_user_removal(client, board):
+def test_event_author_survives_user_removal(client, board, make_user):
     board_id, cols = board
-    author = client.post("/api/users", json={"name": "Автор"}).get_json()["id"]
-    client.post(
-        f"/api/tasks",
+    author = make_user("Автор")
+    author_client = server.app.test_client()
+    assert author_client.post(
+        "/api/auth/login",
+        json={"email": author["email"], "password": "questlog-pass"},
+    ).status_code == 200
+    author_client.post(
+        "/api/tasks",
         json={"board_id": board_id, "column_id": cols["Бэклог"], "title": "Задача"},
-        headers={"X-QuestLog-User": str(author)},
     )
-    client.delete(f"/api/users/{author}")
+    assert events_of(client, board_id)[0]["user_id"] == author["id"]
+
+    client.delete(f"/api/admin/users/{author['id']}")
     assert events_of(client, board_id)[0]["user_id"] is None
 
 
@@ -677,6 +687,11 @@ def test_existing_database_gets_project_columns(tmp_path, monkeypatch):
     # И обновление по старой доске работает: id остался прежним.
     server.app.config.update(TESTING=True)
     with server.app.test_client() as migrated:
+        register = migrated.post(
+            "/api/auth/register",
+            json={"name": "Админ", "email": "admin@example.com", "password": "questlog-pass"},
+        )
+        assert register.status_code == 201
         assert migrated.get("/api/boards/1/project").get_json()["project"]["name"] == "Старая доска"
 
 # ------------------------------------------------------------
@@ -761,10 +776,10 @@ def make_task(client, board_id, column_id, title, **fields):
     ).get_json()
 
 
-def test_dossier_contains_plain_task_list(client, board):
+def test_dossier_contains_plain_task_list(client, board, make_user):
     """Текстовый файл нужен, чтобы вставить список в письмо без HTML."""
     board_id, cols = board
-    someone = client.post("/api/users", json={"name": "Мария"}).get_json()["id"]
+    someone = make_user("Мария")["id"]
     make_task(
         client, board_id, cols["Todo"], "Сверстать сетку",
         assignee_id=someone, due_date="2026-11-01", priority="high",

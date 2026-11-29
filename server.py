@@ -14,9 +14,13 @@ QuestLog — локальная платформа управления зада
 Доска — это проект: у неё есть описание, история обновлений и своё
 хранилище документов (см. раздел «Проект: описание, обновления, документы»).
 """
+import functools
+import hashlib
+import hmac
 import io
 import os
 import re
+import secrets
 import sqlite3
 import time
 import urllib.parse
@@ -230,6 +234,41 @@ def guard_local_requests():
     return None
 
 
+# Что доступно без входа: сама страница, статика, проверка версии и вход.
+# Публичная документация проекта тоже остаётся открытой по токену — это
+# отдельная ссылка, пароль на неё не выдаётся.
+PUBLIC_PATHS = {
+    "/",
+    "/api/health",
+    "/api/update",
+    "/api/auth/status",
+    "/api/auth/register",
+    "/api/auth/login",
+    "/api/auth/logout",
+}
+PUBLIC_PREFIXES = ("/static/", "/public/")
+
+
+@app.before_request
+def require_authentication():
+    """Закрыть данные от всех, кто не вошёл.
+
+    Проверка домена и Origin остаётся первой линией (она отсекает чужую
+    страницу ещё до проверки сессии), но паролем больше нельзя
+    пренебрегать: без неё туннель на 127.0.0.1 открывал бы базу всем.
+    """
+    path = request.path
+    if (
+        request.method == "OPTIONS"
+        or path in PUBLIC_PATHS
+        or path.startswith(PUBLIC_PREFIXES)
+    ):
+        return None
+    if current_user() is not None:
+        return None
+    return jsonify({"error": "Требуется вход"}), 401
+
+
 @app.before_request
 def limit_request_body():
     limit = MAX_BACKUP_BYTES if request.endpoint == "restore_backup_api" else MAX_UPLOAD_BYTES
@@ -348,6 +387,18 @@ def _ensure_column(conn, table, column, ddl):
 def migrate_db(conn):
     """Приводит схему к текущему виду: доска становится проектом."""
     conn.row_factory = sqlite3.Row
+    _ensure_column(conn, "users", "email", "email TEXT")
+    _ensure_column(conn, "users", "password_hash", "password_hash TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "users", "role", "role TEXT NOT NULL DEFAULT 'member'")
+    _ensure_column(conn, "users", "is_active", "is_active INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "users", "last_login_at", "last_login_at TEXT")
+    had_approval = "approved_at" in {
+        r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()
+    }
+    _ensure_column(conn, "users", "approved_at", "approved_at TEXT")
+    if not had_approval:
+        # До заявок каждая учётная запись с паролем уже имела доступ.
+        conn.execute("UPDATE users SET approved_at = created_at WHERE password_hash != ''")
     _ensure_column(conn, "boards", "description", "description TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "boards", "docs_public", "docs_public INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "boards", "public_token", "public_token TEXT")
@@ -390,6 +441,15 @@ def migrate_db(conn):
             title TEXT NOT NULL,
             position INTEGER NOT NULL
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
+            ON users(email) WHERE email IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
         """
     )
 
@@ -421,7 +481,13 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             color TEXT NOT NULL DEFAULT '#6E56CF',
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            email TEXT,
+            password_hash TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'member',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            last_login_at TEXT,
+            approved_at TEXT
         );
 
         CREATE TABLE IF NOT EXISTS boards (
@@ -586,6 +652,31 @@ def user_dict(row):
     return {"id": row["id"], "name": row["name"], "color": safe_color(row["color"])}
 
 
+def account_dict(row):
+    """Учётная запись целиком — только для администратора."""
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"] or "",
+        "color": safe_color(row["color"]),
+        "role": row["role"],
+        "is_active": bool(row["is_active"]),
+        "is_pending": not row["approved_at"],
+        "created_at": row["created_at"],
+        "last_login_at": row["last_login_at"],
+    }
+
+
+def auth_user_dict(row):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"] or "",
+        "color": safe_color(row["color"]),
+        "role": row["role"],
+    }
+
+
 def task_dict(row, comments_count=0, attachments_count=0, subtasks_total=0, subtasks_done=0, time_spent_seconds=0, timer_running=False):
     return {
         "id": row["id"],
@@ -730,18 +821,13 @@ def event_dict(row):
 
 
 def actor_id():
-    """Кто выполняет изменение.
+    """Кто выполняет изменение — вошедшая учётная запись.
 
-    Фронтенд шлёт текущего пользователя заголовком на любое изменение
-    (core/api.js), поэтому подписи событий не нужно дописывать в каждом
-    месте вручную. Заголовка нет — событие останется без автора, а не
-    будет врать.
+    Раньше автор события приходил заголовком от фронтенда, но с входом
+    по паролю подпись нельзя брать у клиента: её подставляет сервер.
     """
-    raw = request.headers.get("X-QuestLog-User")
-    try:
-        return int(raw) if raw else None
-    except (TypeError, ValueError):
-        return None
+    user = current_user()
+    return user["id"] if user else None
 
 
 def log_event(board_id, kind, text):
@@ -834,6 +920,326 @@ def static_files(path):
 
 
 # ============================================================
+# Вход и регистрация
+# ============================================================
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 200
+# Пароль хранится медленным хэшем с солью: утечка файла базы не выдаёт
+# пароли как есть. PBKDF2 из стандартной библиотеки — без новых зависимостей.
+PASSWORD_ITERATIONS = 240_000
+SESSION_COOKIE = "ql_session"
+SESSION_DAYS = 30
+ROLES = ("admin", "member")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), PASSWORD_ITERATIONS
+    ).hex()
+    return f"pbkdf2_sha256${PASSWORD_ITERATIONS}${salt}${digest}"
+
+
+def verify_password(password, stored):
+    try:
+        algorithm, iterations, salt, digest = (stored or "").split("$")
+    except ValueError:
+        return False
+    if algorithm != "pbkdf2_sha256":
+        return False
+    try:
+        expected = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt), int(iterations)
+        )
+    except ValueError:
+        return False
+    return hmac.compare_digest(expected.hex(), digest)
+
+
+def _hash_session_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def json_body():
+    """Тело запроса как объект.
+
+    Вход и регистрация открыты кому угодно: JSON-массив или строка вместо
+    объекта не должны превращаться в 500 на вызове `.get`.
+    """
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def text_field(data, key, strip=True):
+    """Строка из тела запроса; не строка — пустая. Пароли не обрезаем."""
+    value = data.get(key)
+    if not isinstance(value, str):
+        return ""
+    return value.strip() if strip else value
+
+
+def current_user():
+    """Учётная запись текущего запроса по cookie сессии. None — гость.
+
+    Результат кэшируется в environ конкретного запроса, а не в g: g живёт
+    вместе с контекстом приложения, и тестовый клиент, сохраняющий контекст,
+    отдал бы следующий запрос с учёткой предыдущего.
+    """
+    if "questlog.user" in request.environ:
+        return request.environ["questlog.user"]
+    user = None
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        row = get_db().execute(
+            """SELECT u.* FROM auth_sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.token_hash=? AND s.expires_at > ?""",
+            (_hash_session_token(token), now_iso()),
+        ).fetchone()
+        if row and row["is_active"] and row["approved_at"]:
+            user = row
+    request.environ["questlog.user"] = user
+    return user
+
+
+def _open_session(user_id):
+    """Новая сессия: в базу кладётся только хэш токена, сам токен — в cookie."""
+    token = secrets.token_hex(32)
+    expires = (
+        datetime.datetime.now() + datetime.timedelta(days=SESSION_DAYS)
+    ).isoformat(timespec="seconds")
+    db = get_db()
+    db.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso(),))
+    db.execute(
+        "INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)",
+        (_hash_session_token(token), user_id, now_iso(), expires),
+    )
+    db.execute("UPDATE users SET last_login_at=? WHERE id=?", (now_iso(), user_id))
+    db.commit()
+    return token
+
+
+def _auth_response(user_row, status=200):
+    token = _open_session(user_row["id"])
+    response = jsonify({"user": auth_user_dict(user_row)})
+    response.status_code = status
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_DAYS * 24 * 60 * 60,
+        httponly=True,
+        samesite="Lax",
+        path="/",
+        secure=request.is_secure,
+    )
+    return response
+
+
+def password_problem(password):
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f"Пароль короче {PASSWORD_MIN_LENGTH} символов"
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return f"Пароль длиннее {PASSWORD_MAX_LENGTH} символов"
+    return None
+
+
+def validate_account(name, email, password):
+    """Общие требования к имени, почте и паролю. None — всё в порядке."""
+    if not name:
+        return "Имя обязательно"
+    if len(name) > 80:
+        return "Имя длиннее 80 символов"
+    if not EMAIL_RE.match(email) or len(email) > 254:
+        return "Некорректная почта"
+    return password_problem(password)
+
+
+def _email_taken(db, email, exclude_id=None):
+    query = "SELECT 1 FROM users WHERE email=?"
+    params = (email,)
+    if exclude_id is not None:
+        query += " AND id != ?"
+        params += (exclude_id,)
+    return db.execute(f"{query} LIMIT 1", params).fetchone() is not None
+
+
+def _insert_user(db, name, email, password_hash, role, color=None, approved=True):
+    """Новая учётная запись; цвет по умолчанию — по кругу из палитры.
+
+    approved=False — заявка: до подтверждения администратором вход закрыт.
+    """
+    now = now_iso()
+    if color is None:
+        count = db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+        color = DEFAULT_COLORS[count % len(DEFAULT_COLORS)]
+    cur = db.execute(
+        """INSERT INTO users (name, color, created_at, email, password_hash, role,
+                              is_active, approved_at)
+           VALUES (?,?,?,?,?,?,1,?)""",
+        (name, color, now, email, password_hash, role, now if approved else None),
+    )
+    return cur.lastrowid
+
+
+def _store_password(db, user_id, password, keep_token_hash=None):
+    """Новый пароль и закрытие сеансов, кроме текущего, если он передан."""
+    db.execute(
+        "UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id)
+    )
+    if keep_token_hash:
+        db.execute(
+            "DELETE FROM auth_sessions WHERE user_id=? AND token_hash != ?",
+            (user_id, keep_token_hash),
+        )
+    else:
+        db.execute("DELETE FROM auth_sessions WHERE user_id=?", (user_id,))
+
+
+def admin_required(view):
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return jsonify({"error": "Требуется вход"}), 401
+        if user["role"] != "admin":
+            return jsonify({"error": "Действие доступно только администратору"}), 403
+        return view(*args, **kwargs)
+
+    return wrapper
+
+
+@app.route("/api/auth/status")
+def auth_status():
+    """Кто вошёл и нужен ли первый аккаунт — по этому решает экран входа."""
+    user = current_user()
+    needs_setup = not get_db().execute(
+        "SELECT 1 FROM users WHERE password_hash != '' LIMIT 1"
+    ).fetchone()
+    return jsonify(
+        {
+            "authenticated": user is not None,
+            "needs_setup": needs_setup,
+            "user": auth_user_dict(user) if user else None,
+        }
+    )
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def register_account():
+    """Первый аккаунт становится администратором, остальные подают заявку.
+
+    Открытая регистрация выдавала доступ всем, кто открыл страницу, поэтому
+    новая учётная запись ждёт подтверждения администратора в панели
+    «Пользователи». Пароль человек выбирает сам, а администратору не
+    приходится его придумывать и передавать.
+
+    В базе, созданной до появления входа, уже есть участник без пароля
+    (по умолчанию «Я»). Его и получает первый аккаунт: назначенные на него
+    задачи не приходится переназначать.
+    """
+    data = json_body()
+    name = text_field(data, "name")
+    email = text_field(data, "email").lower()
+    password = text_field(data, "password", strip=False)
+    problem = validate_account(name, email, password)
+    if problem:
+        return jsonify({"error": problem}), 400
+
+    db = get_db()
+    if _email_taken(db, email):
+        return jsonify({"error": "Эта почта уже используется"}), 409
+
+    password_hash = hash_password(password)
+    first_account = not db.execute(
+        "SELECT 1 FROM users WHERE password_hash != '' LIMIT 1"
+    ).fetchone()
+    if not first_account:
+        _insert_user(db, name, email, password_hash, "member", approved=False)
+        db.commit()
+        return jsonify({"pending": True}), 202
+
+    legacy = db.execute(
+        "SELECT id FROM users WHERE password_hash = '' ORDER BY id LIMIT 1"
+    ).fetchone()
+    if legacy:
+        user_id = legacy["id"]
+        db.execute(
+            """UPDATE users SET name=?, email=?, password_hash=?, role='admin', is_active=1,
+                      approved_at=?
+               WHERE id=?""",
+            (name, email, password_hash, now_iso(), user_id),
+        )
+    else:
+        user_id = _insert_user(db, name, email, password_hash, "admin")
+    db.commit()
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return _auth_response(row, 201)
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def login_account():
+    data = json_body()
+    email = text_field(data, "email").lower()
+    password = text_field(data, "password", strip=False)
+    row = get_db().execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if (
+        not row
+        or not row["password_hash"]
+        or not verify_password(password, row["password_hash"])
+    ):
+        return jsonify({"error": "Неверная почта или пароль"}), 401
+    if not row["approved_at"]:
+        return jsonify({"error": "Учётная запись ждёт подтверждения администратора"}), 403
+    if not row["is_active"]:
+        return jsonify({"error": "Учётная запись отключена администратором"}), 403
+    return _auth_response(row)
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def logout_account():
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        db = get_db()
+        db.execute(
+            "DELETE FROM auth_sessions WHERE token_hash=?", (_hash_session_token(token),)
+        )
+        db.commit()
+    request.environ["questlog.user"] = None
+    response = jsonify({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.route("/api/auth/password", methods=["POST"])
+def change_own_password():
+    """Смена своего пароля по текущему.
+
+    Текущая сессия остаётся рабочей — иначе человек выкинул бы сам себя
+    из приложения сразу после смены. Остальные сеансы закрываются: пароль
+    мог быть причиной выхода, и старые cookie больше не должны работать.
+    """
+    user = current_user()
+    data = json_body()
+    current_password = text_field(data, "current_password", strip=False)
+    new_password = text_field(data, "new_password", strip=False)
+    if not verify_password(current_password, user["password_hash"]):
+        return jsonify({"error": "Текущий пароль неверен"}), 400
+    problem = password_problem(new_password)
+    if problem:
+        return jsonify({"error": problem}), 400
+    if verify_password(new_password, user["password_hash"]):
+        return jsonify({"error": "Новый пароль совпадает с текущим"}), 400
+
+    db = get_db()
+    token = request.cookies.get(SESSION_COOKIE)
+    _store_password(
+        db, user["id"], new_password, _hash_session_token(token) if token else None
+    )
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ============================================================
 # Backups
 # ============================================================
 class BackupArchiveFile:
@@ -879,6 +1285,7 @@ def cleanup_export_directories(max_age_seconds=12 * 60 * 60):
 
 
 @app.route("/api/backups", methods=["POST"])
+@admin_required
 def download_backup():
     """Create a consistent, downloadable archive of the local application data."""
     cleanup_export_directories()
@@ -901,6 +1308,7 @@ def download_backup():
 
 
 @app.route("/api/backups", methods=["GET"])
+@admin_required
 def list_automatic_backups():
     backups = []
     with BACKUP_LOCK:
@@ -919,6 +1327,7 @@ def list_automatic_backups():
 
 
 @app.route("/api/backups/restore", methods=["POST"])
+@admin_required
 def restore_backup_api():
     uploaded = request.files.get("file")
     if uploaded is None:
@@ -1411,13 +1820,15 @@ def _report_page(board_id, theme="retro", standalone=False):
 
 
 @app.route("/api/boards/<int:board_id>/sharing", methods=["PUT"])
+@admin_required
 def set_project_sharing(board_id):
     """Публичный доступ к документации проекта по ссылке.
 
-    Отдельной системы прав в приложении нет: «только участники» — это
-    обычный доступ из приложения, а включённый переключатель добавляет
-    ещё одно отверстие: страницу по неугадываемому токену, доступную
-    любому, у кого есть ссылка.
+    «Только участники» — обычный доступ из приложения, а включённый
+    переключатель выкладывает страницу с описанием, обновлениями и
+    документами наружу: её откроет любой, у кого есть ссылка. Ссылку
+    нельзя отозвать отдельно — только выключить доступ всему проекту,
+    поэтому решает администратор, как и с резервными копиями.
     """
     data = request.get_json(force=True)
     is_public = data.get("is_public")
@@ -1471,7 +1882,7 @@ def create_project_update(board_id):
     cur = db.execute(
         """INSERT INTO project_updates (board_id, user_id, title, text, entry_date, created_at, updated_at)
            VALUES (?,?,?,?,?,?,?)""",
-        (board_id, data.get("user_id"), title, data.get("text") or "", entry_date, ts, ts),
+        (board_id, actor_id(), title, data.get("text") or "", entry_date, ts, ts),
     )
     db.commit()
     row = db.execute("SELECT * FROM project_updates WHERE id=?", (cur.lastrowid,)).fetchone()
@@ -2143,6 +2554,7 @@ def get_state():
             "board_id": board_id,
             "columns": result_columns,
             "users": [user_dict(u) for u in users],
+            "current_user": auth_user_dict(current_user()),
         }
     )
 
@@ -2903,7 +3315,7 @@ def add_comment(task_id):
         abort(404)
     cur = db.execute(
         "INSERT INTO comments (task_id, user_id, text, created_at) VALUES (?,?,?,?)",
-        (task_id, data.get("user_id"), text, now_iso()),
+        (task_id, actor_id(), text, now_iso()),
     )
     db.commit()
     row = db.execute("SELECT * FROM comments WHERE id=?", (cur.lastrowid,)).fetchone()
@@ -3076,8 +3488,7 @@ def _elapsed_seconds(started_at_iso, end=None):
 def start_timer(task_id):
     """Запустить таймер на задаче. У каждого участника может быть
     только один активный таймер — чужие автоматически останавливаются."""
-    data = request.get_json(force=True)
-    user_id = data.get("user_id")
+    user_id = actor_id()
     db = get_db()
     task = db.execute("SELECT id FROM tasks WHERE id=?", (task_id,)).fetchone()
     if not task:
@@ -3169,38 +3580,161 @@ def update_time_entry(entry_id):
 
 
 # ============================================================
-# Users (participants) — ready for team usage later
+# Участники и учётные записи
 # ============================================================
 @app.route("/api/users", methods=["GET"])
 def list_users():
+    """Список для выбора исполнителя: без почты и ролей.
+
+    Заявки не показываем: пока администратор не подтвердил доступ,
+    назначать на человека задачи не нужно.
+    """
     db = get_db()
-    rows = db.execute("SELECT * FROM users ORDER BY id").fetchall()
+    rows = db.execute(
+        "SELECT * FROM users WHERE approved_at IS NOT NULL ORDER BY id"
+    ).fetchall()
     return jsonify([user_dict(r) for r in rows])
 
 
-@app.route("/api/users", methods=["POST"])
-def create_user():
-    data = request.get_json(force=True)
-    name = (data.get("name") or "").strip()
-    if not name:
-        return jsonify({"error": "Имя обязательно"}), 400
+def _other_active_admins(db, user_id):
+    """Сколько администраторов со входом останется, если тронуть этого."""
+    return db.execute(
+        "SELECT COUNT(*) c FROM users WHERE role='admin' AND is_active=1 AND id != ?",
+        (user_id,),
+    ).fetchone()["c"]
+
+
+@app.route("/api/admin/users", methods=["GET"])
+@admin_required
+def admin_list_users():
+    rows = get_db().execute("SELECT * FROM users ORDER BY id").fetchall()
+    return jsonify([account_dict(r) for r in rows])
+
+
+@app.route("/api/admin/users", methods=["POST"])
+@admin_required
+def admin_create_user():
+    data = json_body()
+    name = text_field(data, "name")
+    email = text_field(data, "email").lower()
+    password = text_field(data, "password", strip=False)
+    role = data.get("role") or "member"
+    problem = validate_account(name, email, password)
+    if problem:
+        return jsonify({"error": problem}), 400
+    if role not in ROLES:
+        return jsonify({"error": "Неизвестная роль"}), 400
+
     db = get_db()
-    count = db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
-    color = safe_color(data.get("color"), DEFAULT_COLORS[count % len(DEFAULT_COLORS)])
-    cur = db.execute(
-        "INSERT INTO users (name, color, created_at) VALUES (?,?,?)", (name, color, now_iso())
+    if _email_taken(db, email):
+        return jsonify({"error": "Эта почта уже используется"}), 409
+    user_id = _insert_user(
+        db, name, email, hash_password(password), role, safe_color(data.get("color"), None)
     )
     db.commit()
-    row = db.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
-    return jsonify(user_dict(row)), 201
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return jsonify(account_dict(row)), 201
 
 
-@app.route("/api/users/<int:user_id>", methods=["DELETE"])
-def delete_user(user_id):
+@app.route("/api/admin/users/<int:user_id>/approve", methods=["POST"])
+@admin_required
+def admin_approve_user(user_id):
+    """Подтвердить заявку: после этого человек войдёт своим паролем."""
     db = get_db()
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Пользователь не найден"}), 404
+    if not row["approved_at"]:
+        db.execute("UPDATE users SET approved_at=? WHERE id=?", (now_iso(), user_id))
+        db.commit()
+        row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return jsonify(account_dict(row))
+
+
+@app.route("/api/admin/users/<int:user_id>", methods=["PUT"])
+@admin_required
+def admin_update_user(user_id):
+    data = json_body()
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Пользователь не найден"}), 404
+
+    fields = {}
+    if "name" in data:
+        name = text_field(data, "name")
+        if not name or len(name) > 80:
+            return jsonify({"error": "Имя обязательно и не длиннее 80 символов"}), 400
+        fields["name"] = name
+    if "email" in data:
+        email = text_field(data, "email").lower()
+        if not EMAIL_RE.match(email) or len(email) > 254:
+            return jsonify({"error": "Некорректная почта"}), 400
+        if _email_taken(db, email, user_id):
+            return jsonify({"error": "Эта почта уже используется"}), 409
+        fields["email"] = email
+    if "role" in data:
+        if data["role"] not in ROLES:
+            return jsonify({"error": "Неизвестная роль"}), 400
+        fields["role"] = data["role"]
+    if "is_active" in data:
+        if not isinstance(data["is_active"], bool):
+            return jsonify({"error": "Активность задаётся true или false"}), 400
+        fields["is_active"] = int(data["is_active"])
+    if "color" in data:
+        fields["color"] = safe_color(data["color"], safe_color(row["color"]))
+    if not fields:
+        return jsonify({"error": "Нечего сохранять"}), 400
+
+    loses_admin = row["role"] == "admin" and bool(row["is_active"]) and (
+        fields.get("role", row["role"]) != "admin"
+        or not fields.get("is_active", row["is_active"])
+    )
+    if loses_admin and not _other_active_admins(db, user_id):
+        return jsonify({"error": "Нельзя оставить систему без администратора"}), 400
+
+    set_clause = ", ".join(f"{k}=?" for k in fields)
+    db.execute(f"UPDATE users SET {set_clause} WHERE id=?", (*fields.values(), user_id))
+    if fields.get("is_active") == 0:
+        db.execute("DELETE FROM auth_sessions WHERE user_id=?", (user_id,))
+    db.commit()
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return jsonify(account_dict(row))
+
+
+@app.route("/api/admin/users/<int:user_id>/password", methods=["POST"])
+@admin_required
+def admin_reset_password(user_id):
+    data = json_body()
+    password = text_field(data, "password", strip=False)
+    problem = password_problem(password)
+    if problem:
+        return jsonify({"error": problem}), 400
+    db = get_db()
+    if not db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+        return jsonify({"error": "Пользователь не найден"}), 404
+    # Старые сессии больше не действуют: пароль сменил администратор.
+    _store_password(db, user_id, password)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/users/<int:user_id>", methods=["DELETE"])
+@admin_required
+def admin_delete_user(user_id):
+    me = current_user()
+    db = get_db()
+    row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Пользователь не найден"}), 404
+    if user_id == me["id"]:
+        return jsonify({"error": "Нельзя удалить свою учётную запись"}), 400
+    if row["role"] == "admin" and row["is_active"] and not _other_active_admins(db, user_id):
+        return jsonify({"error": "Нельзя оставить систему без администратора"}), 400
     db.execute("UPDATE tasks SET assignee_id=NULL WHERE assignee_id=?", (user_id,))
     db.execute("UPDATE comments SET user_id=NULL WHERE user_id=?", (user_id,))
     db.execute("UPDATE project_updates SET user_id=NULL WHERE user_id=?", (user_id,))
+    db.execute("DELETE FROM auth_sessions WHERE user_id=?", (user_id,))
     db.execute("DELETE FROM users WHERE id=?", (user_id,))
     db.commit()
     return jsonify({"ok": True})

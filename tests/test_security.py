@@ -1,9 +1,10 @@
-"""Защита локального приложения от чужих страниц и порча полей.
+"""Защита приложения от чужих страниц и порча полей.
 
-Приложение не имеет аутентификации: его защищает только то, что оно
-слушает 127.0.0.1. Поэтому важно, чтобы запросы с других сайтов и по
-чужому домену отклонялись, а поля, попадающие в разметку и в заголовки
-скачивания, очищались.
+В приложении есть вход по паролю, но проверки домена и Origin остаются
+первой линией: они отсекают чужую страницу ещё до проверки сессии.
+Поэтому важно, чтобы запросы с других сайтов и по чужому домену
+отклонялись, а поля, попадающие в разметку и в заголовки скачивания,
+очищались.
 """
 
 import io
@@ -61,18 +62,13 @@ def test_public_docs_page_unavailable_on_foreign_host(client, board):
     assert client.get(f"/public/docs/{token}", headers={"Host": "evil.example"}).status_code == 403
 
 
-def test_user_color_forced_to_hex(client):
+def test_user_color_forced_to_hex(client, make_user):
     """Цвет попадает в style="background:…" и не должен уметь вырваться
     из атрибута."""
-    response = client.post(
-        "/api/users", json={"name": "Плохой", "color": 'red" onmouseover="alert(1)'}
-    )
-    assert response.status_code == 201
-    assert re.fullmatch(r"#[0-9a-f]{6}", response.get_json()["color"])
+    created = make_user("Плохой", color='red" onmouseover="alert(1)')
+    assert re.fullmatch(r"#[0-9a-f]{6}", created["color"])
 
-    assert client.post("/api/users", json={"name": "Хороший", "color": "#00FF88"}).get_json()[
-        "color"
-    ] == "#00ff88"
+    assert make_user("Хороший", color="#00FF88")["color"] == "#00ff88"
 
 
 def test_attachment_name_is_cleaned(client, board):

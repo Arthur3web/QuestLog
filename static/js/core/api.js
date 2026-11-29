@@ -4,18 +4,10 @@
 // добавить в одном месте.
 // ==========================================================
 
-// Кто сейчас работает в приложении. Ставится из main.js при старте
-// и при смене участника, и подставляется в каждый изменяющий запрос:
-// сервер записывает это в ленту событий проекта.
-let actorId = null;
-
-export function setActorId(id) {
-  actorId = id || null;
-}
-
-function actorHeaders() {
-  return actorId ? { "X-QuestLog-User": String(actorId) } : {};
-}
+// Сессия истекла или учётную запись отключили: один раз
+// возвращаемся к экрану входа, а не сыплем ошибками в каждом
+// запросе, который ещё летит параллельно.
+let sessionExpired = false;
 
 async function json(url, options) {
   const res = await fetch(url, options);
@@ -43,6 +35,12 @@ async function json(url, options) {
       : rawMessage;
     const err = new Error(message);
     err.status = res.status;
+    // 401 на самой форме входа — это «неверная почта или пароль», а не
+    // истёкшая сессия: перезагрузка стёрла бы сообщение об ошибке.
+    if (res.status === 401 && !sessionExpired && url !== "/api/auth/login") {
+      sessionExpired = true;
+      window.location.reload();
+    }
     throw err;
   }
   return payload;
@@ -55,23 +53,23 @@ export const API = {
   post(url, body) {
     return json(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...actorHeaders() },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {}),
     });
   },
   put(url, body) {
     return json(url, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", ...actorHeaders() },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {}),
     });
   },
   del(url) {
-    return json(url, { method: "DELETE", headers: actorHeaders() });
+    return json(url, { method: "DELETE" });
   },
   // Загрузка файла идёт через FormData, поэтому Content-Type
   // НЕ выставляем — браузер подставит boundary сам.
   upload(url, formData) {
-    return fetch(url, { method: "POST", headers: actorHeaders(), body: formData });
+    return fetch(url, { method: "POST", body: formData });
   },
 };

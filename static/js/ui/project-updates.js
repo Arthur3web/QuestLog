@@ -11,7 +11,6 @@ import { byId, escapeHtml } from "../core/dom.js";
 import { ICONS } from "../core/icons.js";
 import { confirmDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { currentUserId } from "../domain/store.js";
 
 // Контекст текущей панели: {boardId, data, reload}. Ставится при каждой
 // отрисовке вкладки, чтобы кнопки формы знали, куда сохранять.
@@ -73,7 +72,7 @@ async function submitForm() {
     if (isEdit) {
       await API.put(`/api/project-updates/${editingId}`, payload);
     } else {
-      await API.post(`/api/boards/${ctx.boardId}/updates`, { ...payload, user_id: currentUserId });
+      await API.post(`/api/boards/${ctx.boardId}/updates`, payload);
     }
     closeForm();
     await ctx.reload();

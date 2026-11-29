@@ -4,6 +4,12 @@
    monospace). Shared radius/font/border-width live in the base :root
    FIRST, so the theme block below can freely override them.
    ============================================================ */
+
+/* Атрибут hidden должен скрывать всегда: правила вида .icon-btn задают
+   собственный display и перебивали браузерное [hidden] { display: none },
+   из-за чего админские кнопки оставались видны участнику. */
+[hidden] { display: none !important; }
+
 :root {
   --bg: #A9B48C;
   --surface: #B6C096;
@@ -1095,6 +1101,17 @@ body {
   flex: 1 1 auto;
 }
 
+/* Форма, оборачивающая тело и подвал модалки: сама модалка — flex-колонка,
+   поэтому обёртка должна пропускать высоту, иначе тело не прокрутится. */
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.password-form .tm-field { margin-bottom: 12px; }
+
 .backup-modal-body { width: min(520px, 88vw); }
 .backup-modal-body > .hint-text { margin-top: 0; }
 .backup-restore-block {
@@ -1214,7 +1231,7 @@ body {
 }
 
 .task-modal { width: 640px; max-width: 96vw; }
-.people-modal { width: 430px; max-width: 92vw; }
+.users-modal { width: min(760px, 94vw); }
 .small-modal { width: 380px; max-width: 92vw; }
 .confirm-modal { width: 400px; max-width: 92vw; }
 .confirm-modal .modal-body { padding-top: 16px; }
@@ -1223,6 +1240,8 @@ body {
 /* Inputs inside modals — shared foundation */
 .modal input[type="text"],
 .modal input[type="date"],
+.modal input[type="email"],
+.modal input[type="password"],
 .modal input:not([type]),
 .modal select,
 .modal textarea {
@@ -1489,8 +1508,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .attachment-item .preview-btn,
 .attachment-item .remove-btn { flex-shrink: 0; }
 .attachment-item .remove-btn,
-.comment-item .remove-btn,
-.person-row .remove-btn {
+.comment-item .remove-btn {
   margin-left: auto;
   border: none;
   background: transparent;
@@ -1507,8 +1525,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   justify-content: center;
 }
 .attachment-item .remove-btn:hover,
-.comment-item .remove-btn:hover,
-.person-row .remove-btn:hover { color: var(--danger); }
+.comment-item .remove-btn:hover { color: var(--danger); }
 .attachment-item .remove-btn { margin-left: 0; }
 
 .preview-btn {
@@ -1702,7 +1719,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 
 .comment-composer {
   display: grid;
-  grid-template-columns: 120px 1fr auto;
+  grid-template-columns: 1fr auto;
   gap: 8px;
   align-items: start;
 }
@@ -1887,21 +1904,77 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 
 .btn-primary { font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 
-/* People modal */
-.people-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
-.person-row {
+/* Пользователи и роли */
+.users-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.user-block { display: flex; flex-direction: column; gap: 6px; }
+.user-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   border: var(--border-width) solid var(--border-soft);
 }
-.person-row .name { flex: 1; font-size: 13.5px; }
-
-.add-person-row { display: flex; gap: 8px; margin-bottom: 12px; }
-.add-person-row input { flex: 1; }
+.user-row .avatar { flex: 0 0 auto; }
+.user-row-main { display: flex; flex-direction: column; flex: 1 1 150px; min-width: 0; }
+.user-row-name { font-size: 13.5px; font-weight: 700; }
+.user-row-email { font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; }
+.user-state {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--done);
+}
+.user-state.off { color: var(--danger); }
+.user-state.waiting { color: var(--accent); }
+.users-section-title {
+  margin: 6px 0 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.user-row .remove-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+}
+.user-row .remove-btn:hover { color: var(--danger); }
+.user-row .remove-btn:disabled { opacity: 0.35; cursor: default; }
+.user-password-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: var(--border-width) dashed var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+.user-password-form input { flex: 1 1 160px; min-width: 0; }
+.user-create-form {
+  border-top: var(--border-width) solid var(--border-soft);
+  padding-top: 14px;
+}
+.user-create-form h4 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.user-create-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.user-create-grid .tm-field { display: flex; flex-direction: column; gap: 4px; }
+.user-create-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 
 .hint-text { font-size: 12px; color: var(--text-faint); line-height: 1.5; }
 
@@ -4754,7 +4827,6 @@ select:not([multiple]) {
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
   }
-  .comment-composer select,
   .comment-composer textarea,
   .comment-composer button {
     grid-column: 1;
@@ -4762,4 +4834,115 @@ select:not([multiple]) {
     min-width: 0;
   }
   .comment-composer button { min-height: 44px; }
+}
+
+/* ============================================================
+   Экран входа
+   ============================================================ */
+.auth-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow-y: auto;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.05) 0px, rgba(0, 0, 0, 0.05) 1px, transparent 1px, transparent 3px),
+    var(--bg);
+}
+
+.auth-card {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 26px;
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
+}
+
+.auth-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.auth-sub {
+  margin: -6px 0 6px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.auth-field input {
+  font-family: var(--font);
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+}
+
+.auth-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.form-error {
+  margin: 0;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  color: var(--danger);
+  background: var(--danger-wash);
+  border: var(--border-width) solid var(--danger);
+  border-radius: var(--radius-sm);
+}
+
+.auth-notice {
+  margin: 0;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+  border: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.auth-submit { width: 100%; padding: 10px 12px; }
+
+.auth-switch {
+  align-self: center;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font);
+  font-size: 12.5px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.auth-switch:hover { color: var(--accent-hover); }
+
+.mobile-setting-field > .current-user-name { display: inline; }
+.current-user-name { font-weight: 700; color: var(--text-muted); }
+
+@media (max-width: 560px) {
+  .user-row { gap: 8px; }
+  .user-role-select,
+  .user-row .btn-secondary { min-height: 40px; }
 }

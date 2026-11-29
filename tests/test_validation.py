@@ -378,28 +378,37 @@ def test_time_entry_update_and_delete(client, board):
 # ------------------------------------------------------------
 # Пользователи
 # ------------------------------------------------------------
-def test_list_users_returns_created(client):
-    client.post("/api/users", json={"name": "Аня"})
-    client.post("/api/users", json={"name": "Борис", "color": "#123456"})
-    users = client.get("/api/users").get_json()
-    names = [u["name"] for u in users]
-    # список отсортирован по id и содержит обоих созданных (сид-пользователь «Я» может быть раньше)
-    assert names[-2:] == ["Аня", "Борис"]
+def test_admin_creates_users_with_roles(client, make_user):
+    make_user("Аня")
+    make_user("Борис", color="#123456", role="admin")
+    users = client.get("/api/admin/users").get_json()
+    assert [u["name"] for u in users][-2:] == ["Аня", "Борис"]
+    assert users[-1]["role"] == "admin"
     assert users[-1]["color"] == "#123456"
+    assert users[-2]["role"] == "member"
+    # Публичный список для выбора исполнителя не выдаёт почту и роль.
+    assert set(client.get("/api/users").get_json()[-1]) == {"id", "name", "color"}
 
 
-def test_user_validations_and_delete_nulls_assignee(client, board):
-    assert client.post("/api/users", json={"name": " "}).status_code == 400
+def test_admin_user_validations_and_delete_nulls_assignee(client, board, make_user):
+    def create(**payload):
+        body = {"name": "Аня", "email": "anya@example.com", "password": "questlog-pass"}
+        body.update(payload)
+        return client.post("/api/admin/users", json=body)
 
-    created = client.post("/api/users", json={"name": "Аня"})
-    assert created.status_code == 201
-    uid = created.get_json()["id"]
+    assert create(name=" ").status_code == 400
+    assert create(password="short").status_code == 400
+    assert create(email="не почта").status_code == 400
+    assert create(role="owner").status_code == 400
+    assert create().get_json()["email"] == "anya@example.com"
+    assert create().status_code == 409, "почта уже занята"
 
+    uid = make_user("Борис")["id"]
     board_id, cols = board
     tid = task_id_from(client, board_id, cols["Todo"])
     client.put(f"/api/tasks/{tid}", json={"assignee_id": uid})
 
-    assert client.delete(f"/api/users/{uid}").get_json() == {"ok": True}
+    assert client.delete(f"/api/admin/users/{uid}").get_json() == {"ok": True}
     assert client.get(f"/api/tasks/{tid}").get_json()["assignee_id"] is None
 
 

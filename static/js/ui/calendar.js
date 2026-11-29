@@ -5,7 +5,7 @@
 
 import { byId, escapeHtml } from "../core/dom.js";
 import { formatDate, toDateKey, isOverdue, isDueSoon, daysUntil } from "../core/format.js";
-import { state, currentUserId, setCurrentUserId } from "../domain/store.js";
+import { state } from "../domain/store.js";
 import { PRIORITY_ORDER, PRIORITY_LABEL } from "../core/config.js";
 import { isModalOpen } from "../core/modal.js";
 import { openTaskModal, openNewTaskModal } from "./task-modal.js";
@@ -250,7 +250,6 @@ export function bindCalendar() {
   byId("calendar-close-btn").addEventListener("click", close);
   byId("calendar-add-task").addEventListener("click", async () => {
     if (!calendarSelectedDate) return;
-    if (!currentUserId && state.users.length) setCurrentUserId(state.users[0].id);
     close();
     // Задача записывается в БД только по кнопке «Создать» —
     // выбранный день подставляется в форму как срок.

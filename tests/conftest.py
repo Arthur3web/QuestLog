@@ -4,6 +4,10 @@
 DB_PATH и ATTACH_DIR, поэтому подменяем их до первого обращения к БД и
 заводим схему через init_db(). Данные пользователя в ~/.questlog не
 затрагиваются.
+
+`client` уже вошёл администратором: почти всем тестам нужен доступ к API.
+Проверки входа и первого запуска берут `bare_client` — чистую базу без
+учётных записей.
 """
 
 import sys
@@ -17,10 +21,15 @@ if str(ROOT) not in sys.path:
 
 import server  # noqa: E402  — импорт после правки sys.path
 
+ADMIN_ACCOUNT = {
+    "name": "Админ",
+    "email": "admin@example.com",
+    "password": "questlog-pass",
+}
+PASSWORD = ADMIN_ACCOUNT["password"]
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    """Flask-клиент на временной базе и временных папках файлов."""
+
+def _test_client(tmp_path, monkeypatch):
     attach_dir = tmp_path / "attachments"
     attach_dir.mkdir()
     doc_dir = tmp_path / "documents"
@@ -32,8 +41,63 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "BACKUP_DIR", str(tmp_path / "backups"))
     server.init_db()
     server.app.config.update(TESTING=True)
-    with server.app.test_client() as test_client:
+    return server.app.test_client()
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    """Flask-клиент на временной базе, вошедший администратором."""
+    with _test_client(tmp_path, monkeypatch) as test_client:
+        response = test_client.post("/api/auth/register", json=ADMIN_ACCOUNT)
+        assert response.status_code == 201, response.get_json()
         yield test_client
+
+
+@pytest.fixture()
+def bare_client(tmp_path, monkeypatch):
+    """Чистая база без учётных записей — для проверок первого запуска."""
+    with _test_client(tmp_path, monkeypatch) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def fresh_client(client):
+    """Второй клиент на той же базе — как новая вкладка браузера."""
+    fresh = server.app.test_client()
+    response = fresh.post(
+        "/api/auth/login",
+        json={"email": ADMIN_ACCOUNT["email"], "password": PASSWORD},
+    )
+    assert response.status_code == 200, response.get_json()
+    return fresh
+
+
+@pytest.fixture()
+def admin_id(client):
+    return client.get("/api/auth/status").get_json()["user"]["id"]
+
+
+@pytest.fixture()
+def make_user(client):
+    """Создать участника через админский API и вернуть его учётную запись."""
+    created = 0
+
+    def _make(name="Коллега", email=None, password=PASSWORD, role="member", color=None):
+        nonlocal created
+        created += 1
+        payload = {
+            "name": name,
+            "email": email or f"user{created}@example.com",
+            "password": password,
+            "role": role,
+        }
+        if color:
+            payload["color"] = color
+        response = client.post("/api/admin/users", json=payload)
+        assert response.status_code == 201, response.get_json()
+        return response.get_json()
+
+    return _make
 
 
 @pytest.fixture()
