@@ -9,7 +9,6 @@
 
 import { API } from "../core/api.js";
 import { byId, escapeHtml, initials } from "../core/dom.js";
-import { ICONS } from "../core/icons.js";
 import { confirmDialog, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { currentUser } from "../domain/store.js";
@@ -20,11 +19,22 @@ const ROLES = [
   ["admin", "Администратор"],
 ];
 
+const PENDING_REFRESH_MS = 60_000;
+
 function roleOptions(selected) {
   return ROLES.map(
     ([value, label]) =>
       `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`,
   ).join("");
+}
+
+function identity(user, note = "") {
+  return `
+    <div class="avatar" style="background:${user.color}">${escapeHtml(initials(user.name))}</div>
+    <div class="user-row-main">
+      <span class="user-row-name">${escapeHtml(user.name)}${note}</span>
+      <span class="user-row-email">${escapeHtml(user.email)}</span>
+    </div>`;
 }
 
 function sectionTitle(text) {
@@ -39,11 +49,7 @@ function pendingBlock(user) {
   const block = document.createElement("div");
   block.className = "user-row";
   block.innerHTML = `
-    <div class="avatar" style="background:${user.color}">${escapeHtml(initials(user.name))}</div>
-    <div class="user-row-main">
-      <span class="user-row-name">${escapeHtml(user.name)}</span>
-      <span class="user-row-email">${escapeHtml(user.email)}</span>
-    </div>
+    ${identity(user)}
     <span class="user-state waiting">Ждёт подтверждения</span>
     <button class="btn-primary user-approve" type="button">Подтвердить</button>
     <button class="btn-secondary user-reject" type="button">Отклонить</button>
@@ -86,18 +92,14 @@ function accountBlock(user) {
   block.className = "user-block";
   block.innerHTML = `
     <div class="user-row">
-      <div class="avatar" style="background:${user.color}">${escapeHtml(initials(user.name))}</div>
-      <div class="user-row-main">
-        <span class="user-row-name">${escapeHtml(user.name)}${isSelf ? " — это вы" : ""}</span>
-        <span class="user-row-email">${escapeHtml(user.email)}</span>
-      </div>
+      ${identity(user, isSelf ? " — это вы" : "")}
       <span class="user-state${user.is_active ? "" : " off"}">${user.is_active ? "Активен" : "Отключён"}</span>
       <select class="user-role-select" aria-label="Роль ${escapeHtml(user.name)}" ${isSelf ? "disabled" : ""}>
         ${roleOptions(user.role)}
       </select>
       <button class="btn-secondary user-toggle" type="button" ${isSelf ? "disabled" : ""}>${user.is_active ? "Отключить" : "Включить"}</button>
       ${canResetPassword ? '<button class="btn-secondary user-reset" type="button">Пароль</button>' : ""}
-      <button class="remove-btn user-delete" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(user.name)}" ${isSelf ? "disabled" : ""}>${ICONS.close}</button>
+      ${isSelf ? "" : `<button class="btn-delete user-delete" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(user.name)}">Удалить</button>`}
     </div>
     ${canResetPassword ? `
     <form class="user-password-form" hidden>
@@ -114,20 +116,23 @@ function accountBlock(user) {
   block.querySelector(".user-toggle").addEventListener("click", () => {
     saveUser(user, { is_active: !user.is_active });
   });
-  block.querySelector(".user-delete").addEventListener("click", async () => {
-    const ok = await confirmDialog(
-      `Удалить пользователя «${user.name}»? Его задачи останутся без исполнителя, история — без автора.`,
-      { title: "Удалить пользователя" },
-    );
-    if (!ok) return;
-    try {
-      await API.del(`/api/admin/users/${user.id}`);
-    } catch (error) {
-      showToast(error.message || "Не удалось удалить пользователя");
-      return;
-    }
-    await refresh();
-  });
+  const deleteButton = block.querySelector(".user-delete");
+  if (deleteButton) {
+    deleteButton.addEventListener("click", async () => {
+      const ok = await confirmDialog(
+        `Удалить пользователя «${user.name}»? Его задачи останутся без исполнителя, история — без автора.`,
+        { title: "Удалить пользователя" },
+      );
+      if (!ok) return;
+      try {
+        await API.del(`/api/admin/users/${user.id}`);
+      } catch (error) {
+        showToast(error.message || "Не удалось удалить пользователя");
+        return;
+      }
+      await refresh();
+    });
+  }
 
   if (canResetPassword) {
     const passwordForm = block.querySelector(".user-password-form");
@@ -158,11 +163,32 @@ function accountBlock(user) {
   return block;
 }
 
+function renderPendingBadge(count) {
+  const badge = byId("pending-users-badge");
+  const button = byId("manage-users-btn");
+  badge.textContent = count > 99 ? "99+" : String(count);
+  badge.hidden = count === 0;
+  button.title = count
+    ? `Пользователи и роли — новых заявок: ${count}`
+    : "Пользователи и роли";
+}
+
+async function refreshPendingUsers() {
+  if (!currentUser || currentUser.role !== "admin") return;
+  try {
+    const status = await API.get("/api/auth/status");
+    renderPendingBadge(status.pending_users || 0);
+  } catch (error) {
+    // Счётчик — только подсказка: при сбое сети оставляем прежнее значение.
+  }
+}
+
 function renderList(users) {
   const list = byId("users-list");
   list.innerHTML = "";
   const pending = users.filter(user => user.is_pending);
   const approved = users.filter(user => !user.is_pending);
+  renderPendingBadge(pending.length);
   if (pending.length) {
     list.appendChild(sectionTitle(`Заявки на доступ (${pending.length})`));
     pending.forEach(user => list.appendChild(pendingBlock(user)));
@@ -181,10 +207,14 @@ async function saveUser(user, fields) {
     await API.put(`/api/admin/users/${user.id}`, fields);
   } catch (error) {
     showToast(error.message || "Не удалось сохранить изменения");
+    // Вернуть в select значение, которое осталось на сервере.
+    await refresh();
+    return;
   }
   await refresh();
   // Роль или активность могли изменить список исполнителей и права.
   await loadState();
+  showToast("role" in fields ? "Роль сохранена" : "Изменения сохранены");
 }
 
 async function createUser(event) {
@@ -220,4 +250,12 @@ export function bindUsers() {
     }
   });
   byId("user-create-form").addEventListener("submit", createUser);
+
+  if (currentUser && currentUser.role === "admin") {
+    refreshPendingUsers();
+    // Заявку может отправить кто угодно и когда угодно: обновляем отметку
+    // по возвращении в окно и раз в минуту, не заставляя открывать панель.
+    window.setInterval(refreshPendingUsers, PENDING_REFRESH_MS);
+    window.addEventListener("focus", refreshPendingUsers);
+  }
 }

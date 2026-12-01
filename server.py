@@ -35,6 +35,7 @@ import calendar
 import logging
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, send_file, g, abort
 from backup import (
@@ -932,6 +933,116 @@ SESSION_DAYS = 30
 ROLES = ("admin", "member")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+# Перебор пароля: не больше пяти неудач за 15 минут на одну почту (для входа)
+# и на одного пользователя (для смены пароля). Счётчики живут в памяти
+# процесса: перезапуск приложения их обнуляет, зато они не растут в базе.
+LOGIN_ATTEMPT_LIMIT = 5
+# Бюджет на все попытки входа с одного адреса: поток разными почтами
+# не должен давать лишних проверок пароля и вытеснять чужой счётчик.
+LOGIN_ADDRESS_LIMIT = 30
+PASSWORD_ATTEMPT_LIMIT = 5
+# Регистрация тоже ограничена: заявка создаёт строку в базе и требует
+# медленного хэширования, поэтому с одного адреса — не больше пяти за
+# 15 минут, а всего ожидающих заявок — не больше двадцати.
+REGISTRATION_ATTEMPT_LIMIT = 5
+# Общий предел на все адреса: адрес из заголовков прокси можно подделать,
+# поэтому частота заявок ограничена ещё и суммарно.
+REGISTRATION_GLOBAL_LIMIT = 10
+MAX_PENDING_USERS = 20
+ATTEMPT_WINDOW_SECONDS = 15 * 60
+# Предел ключей (почта, пользователь, адрес): чужие почты не должны
+# копиться в памяти, поэтому старые ключи вытесняются.
+MAX_TRACKED_ATTEMPTS = 500
+# Последний рубеж против флуда нельзя вытеснить чужими ключами: иначе
+# поток других запросов сбросил бы общий лимит регистрации.
+PROTECTED_ATTEMPT_SLOTS = frozenset({("register-global", "all")})
+_ATTEMPTS = {}
+_ATTEMPTS_LOCK = threading.Lock()
+
+
+def _recent_attempts(slot, now):
+    """Попытки в текущем окне; вызывать только под _ATTEMPTS_LOCK."""
+    return [
+        moment
+        for moment in _ATTEMPTS.get(slot, ())
+        if now - moment < ATTEMPT_WINDOW_SECONDS
+    ]
+
+
+def _forget_old_slots(now):
+    """Освободить место: сперва истёкшие, потом самые старые незащищённые."""
+    expired = [
+        slot
+        for slot in _ATTEMPTS
+        if slot not in PROTECTED_ATTEMPT_SLOTS and not _recent_attempts(slot, now)
+    ]
+    for slot in expired:
+        del _ATTEMPTS[slot]
+    while len(_ATTEMPTS) >= MAX_TRACKED_ATTEMPTS:
+        candidates = [slot for slot in _ATTEMPTS if slot not in PROTECTED_ATTEMPT_SLOTS]
+        if not candidates:
+            return
+        oldest = min(candidates, key=lambda slot: _ATTEMPTS[slot][-1])
+        del _ATTEMPTS[oldest]
+
+
+def _reserve_attempts(checks):
+    """Атомарно занять попытку во всех слотах или ни в одном.
+
+    checks — пары (slot, limit). Проверка и запись идут под одним локом:
+    параллельные запросы не могут все пройти проверку до первой записи.
+    Возвращает 0, если попытки учтены, иначе — сколько секунд ждать.
+    Если исчерпан личный лимит, общий слот не тратится зря.
+    """
+    now = time.time()
+    with _ATTEMPTS_LOCK:
+        states = [(slot, limit, _recent_attempts(slot, now)) for slot, limit in checks]
+        for slot, limit, times in states:
+            if len(times) >= limit:
+                _ATTEMPTS[slot] = times
+                return max(1, int(ATTEMPT_WINDOW_SECONDS - (now - times[0])) + 1)
+        for slot, _, times in states:
+            if slot not in _ATTEMPTS and len(_ATTEMPTS) >= MAX_TRACKED_ATTEMPTS:
+                _forget_old_slots(now)
+            times.append(now)
+            _ATTEMPTS[slot] = times
+        return 0
+
+
+def _reserve_attempt(slot, limit):
+    """То же для одного слота — смена своего пароля."""
+    return _reserve_attempts(((slot, limit),))
+
+
+def _reset_attempts(slot):
+    """Сбросить счётчик после успешной проверки пароля."""
+    with _ATTEMPTS_LOCK:
+        _ATTEMPTS.pop(slot, None)
+
+
+def _client_address():
+    """Адрес клиента для ограничения регистрации.
+
+    За туннелем remote_addr — это прокси на 127.0.0.1, поэтому сначала
+    смотрим заголовки прокси. Значение здесь — только ключ счётчика,
+    а не решение о доступе; от подмены защищает общий предел заявок.
+    """
+    for header in ("CF-Connecting-IP", "X-Forwarded-For"):
+        value = request.headers.get(header, "").split(",")[0].strip()
+        if value:
+            return value[:64]
+    return request.remote_addr or "unknown"
+
+
+def _too_many_attempts(action, seconds):
+    minutes = (seconds + 59) // 60
+    response = jsonify(
+        {"error": f"Слишком много попыток {action}. Повторите через {minutes} мин."}
+    )
+    response.status_code = 429
+    response.headers["Retry-After"] = str(seconds)
+    return response
+
 
 def hash_password(password):
     salt = secrets.token_hex(16)
@@ -1030,9 +1141,21 @@ def _auth_response(user_row, status=200):
         httponly=True,
         samesite="Lax",
         path="/",
-        secure=request.is_secure,
+        secure=_request_is_https(),
     )
     return response
+
+
+def _request_is_https():
+    """HTTPS самого запроса или туннеля перед ним — тогда cookie с флагом Secure.
+
+    Туннель терминирует TLS и передаёт запрос уже по http, поэтому
+    request.is_secure без учёта X-Forwarded-Proto всегда False.
+    """
+    if request.is_secure:
+        return True
+    forwarded = request.headers.get("X-Forwarded-Proto", "")
+    return forwarded.split(",")[0].strip().lower() == "https"
 
 
 def password_problem(password):
@@ -1043,15 +1166,37 @@ def password_problem(password):
     return None
 
 
-def validate_account(name, email, password):
-    """Общие требования к имени, почте и паролю. None — всё в порядке."""
+def name_problem(name):
     if not name:
         return "Имя обязательно"
     if len(name) > 80:
         return "Имя длиннее 80 символов"
+    return None
+
+
+def email_problem(email):
     if not EMAIL_RE.match(email) or len(email) > 254:
         return "Некорректная почта"
-    return password_problem(password)
+    return None
+
+
+def validate_account(name, email, password):
+    """Общие требования к имени, почте и паролю. None — всё в порядке."""
+    return name_problem(name) or email_problem(email) or password_problem(password)
+
+
+def _has_account(db):
+    """Есть ли уже аккаунт со входом — по этому решается первый запуск."""
+    return (
+        db.execute("SELECT 1 FROM users WHERE password_hash != '' LIMIT 1").fetchone()
+        is not None
+    )
+
+
+def _pending_count(db):
+    return db.execute(
+        "SELECT COUNT(*) c FROM users WHERE approved_at IS NULL"
+    ).fetchone()["c"]
 
 
 def _email_taken(db, email, exclude_id=None):
@@ -1110,15 +1255,21 @@ def admin_required(view):
 
 @app.route("/api/auth/status")
 def auth_status():
-    """Кто вошёл и нужен ли первый аккаунт — по этому решает экран входа."""
+    """Кто вошёл, нужен ли первый аккаунт и сколько ждёт заявок.
+
+    Счётчик заявок нужен администратору для отметки на кнопке
+    «Пользователи»; остальным он не показывается.
+    """
     user = current_user()
-    needs_setup = not get_db().execute(
-        "SELECT 1 FROM users WHERE password_hash != '' LIMIT 1"
-    ).fetchone()
+    db = get_db()
+    pending = 0
+    if user is not None and user["role"] == "admin":
+        pending = _pending_count(db)
     return jsonify(
         {
             "authenticated": user is not None,
-            "needs_setup": needs_setup,
+            "needs_setup": not _has_account(db),
+            "pending_users": pending,
             "user": auth_user_dict(user) if user else None,
         }
     )
@@ -1149,10 +1300,29 @@ def register_account():
     if _email_taken(db, email):
         return jsonify({"error": "Эта почта уже используется"}), 409
 
+    first_account = not _has_account(db)
+    if not first_account and _pending_count(db) >= MAX_PENDING_USERS:
+        return jsonify(
+            {
+                "error": "Слишком много заявок ждут подтверждения; "
+                "попросите администратора разобрать их"
+            }
+        ), 429
+
+    # Лимит считает только заявки, которые действительно создадут запись:
+    # повтор занятой почты и отказ по пределу не съедают квоту.
+    address = _client_address()
+    delay = _reserve_attempts(
+        (
+            (("register", address), REGISTRATION_ATTEMPT_LIMIT),
+            (("register-global", "all"), REGISTRATION_GLOBAL_LIMIT),
+        )
+    )
+    if delay:
+        return _too_many_attempts("регистрации", delay)
+
+    # Хэшируем только после всех дешёвых проверок: иначе спам сжигал бы CPU.
     password_hash = hash_password(password)
-    first_account = not db.execute(
-        "SELECT 1 FROM users WHERE password_hash != '' LIMIT 1"
-    ).fetchone()
     if not first_account:
         _insert_user(db, name, email, password_hash, "member", approved=False)
         db.commit()
@@ -1181,13 +1351,25 @@ def login_account():
     data = json_body()
     email = text_field(data, "email").lower()
     password = text_field(data, "password", strip=False)
+    delay = _reserve_attempts(
+        (
+            (("login", email), LOGIN_ATTEMPT_LIMIT),
+            (("login-address", _client_address()), LOGIN_ADDRESS_LIMIT),
+        )
+    )
+    if delay:
+        return _too_many_attempts("входа", delay)
     row = get_db().execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
     if (
         not row
         or not row["password_hash"]
         or not verify_password(password, row["password_hash"])
     ):
+        # Попытка уже учтена резервированием, даже если пароль неверен.
         return jsonify({"error": "Неверная почта или пароль"}), 401
+    # Счётчик почты сбрасываем, адресный бюджет — нет: иначе успешный
+    # вход своей учёткой обнулял бы его и открывал новую пачку перебора.
+    _reset_attempts(("login", email))
     if not row["approved_at"]:
         return jsonify({"error": "Учётная запись ждёт подтверждения администратора"}), 403
     if not row["is_active"]:
@@ -1222,8 +1404,12 @@ def change_own_password():
     data = json_body()
     current_password = text_field(data, "current_password", strip=False)
     new_password = text_field(data, "new_password", strip=False)
+    delay = _reserve_attempt(("password", user["id"]), PASSWORD_ATTEMPT_LIMIT)
+    if delay:
+        return _too_many_attempts("смены пароля", delay)
     if not verify_password(current_password, user["password_hash"]):
         return jsonify({"error": "Текущий пароль неверен"}), 400
+    _reset_attempts(("password", user["id"]))
     problem = password_problem(new_password)
     if problem:
         return jsonify({"error": problem}), 400
@@ -3597,9 +3783,15 @@ def list_users():
 
 
 def _other_active_admins(db, user_id):
-    """Сколько администраторов со входом останется, если тронуть этого."""
+    """Сколько администраторов со входом останется, если тронуть этого.
+
+    Неподтверждённая заявка с ролью admin не считается: войти она не может,
+    и опираться на неё, когда убирают последнего настоящего администратора,
+    нельзя.
+    """
     return db.execute(
-        "SELECT COUNT(*) c FROM users WHERE role='admin' AND is_active=1 AND id != ?",
+        """SELECT COUNT(*) c FROM users
+           WHERE role='admin' AND is_active=1 AND approved_at IS NOT NULL AND id != ?""",
         (user_id,),
     ).fetchone()["c"]
 
@@ -3663,13 +3855,15 @@ def admin_update_user(user_id):
     fields = {}
     if "name" in data:
         name = text_field(data, "name")
-        if not name or len(name) > 80:
-            return jsonify({"error": "Имя обязательно и не длиннее 80 символов"}), 400
+        problem = name_problem(name)
+        if problem:
+            return jsonify({"error": problem}), 400
         fields["name"] = name
     if "email" in data:
         email = text_field(data, "email").lower()
-        if not EMAIL_RE.match(email) or len(email) > 254:
-            return jsonify({"error": "Некорректная почта"}), 400
+        problem = email_problem(email)
+        if problem:
+            return jsonify({"error": problem}), 400
         if _email_taken(db, email, user_id):
             return jsonify({"error": "Эта почта уже используется"}), 409
         fields["email"] = email
@@ -3685,6 +3879,12 @@ def admin_update_user(user_id):
         fields["color"] = safe_color(data["color"], safe_color(row["color"]))
     if not fields:
         return jsonify({"error": "Нечего сохранять"}), 400
+
+    if user_id == current_user()["id"]:
+        if fields.get("is_active") == 0:
+            return jsonify({"error": "Нельзя отключить свою учётную запись"}), 400
+        if "role" in fields and fields["role"] != row["role"]:
+            return jsonify({"error": "Нельзя изменить свою роль"}), 400
 
     loses_admin = row["role"] == "admin" and bool(row["is_active"]) and (
         fields.get("role", row["role"]) != "admin"
@@ -3713,6 +3913,10 @@ def admin_reset_password(user_id):
     db = get_db()
     if not db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
         return jsonify({"error": "Пользователь не найден"}), 404
+    if user_id == current_user()["id"]:
+        return jsonify(
+            {"error": "Свой пароль меняется через «Сменить пароль»"}
+        ), 400
     # Старые сессии больше не действуют: пароль сменил администратор.
     _store_password(db, user_id, password)
     db.commit()

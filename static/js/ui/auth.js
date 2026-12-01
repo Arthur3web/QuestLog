@@ -17,14 +17,8 @@ let mode = "login";
 let needsSetup = false;
 let bound = false;
 
-function setError(slotId, message) {
+function setMessage(slotId, message) {
   const slot = byId(slotId);
-  slot.textContent = message || "";
-  slot.hidden = !message;
-}
-
-function setNotice(message) {
-  const slot = byId("auth-notice");
   slot.textContent = message || "";
   slot.hidden = !message;
 }
@@ -50,8 +44,8 @@ function applyMode() {
     ? "У меня уже есть аккаунт"
     : "Запросить доступ";
   byId("auth-switch").hidden = needsSetup;
-  setError("auth-error", "");
-  setNotice("");
+  setMessage("auth-error", "");
+  setMessage("auth-notice", "");
 }
 
 async function submit(event) {
@@ -62,21 +56,22 @@ async function submit(event) {
   const name = byId("auth-name").value.trim();
   const registering = mode === "register";
   button.disabled = true;
-  setError("auth-error", "");
-  setNotice("");
+  setMessage("auth-error", "");
+  setMessage("auth-notice", "");
   try {
     const result = await API.post(
       registering ? "/api/auth/register" : "/api/auth/login",
       registering ? { name, email, password } : { email, password },
     );
-    if (registering && result && result.pending) {
+    if (registering && result?.pending) {
       // Сессии ещё нет: администратор подтвердит заявку, и только тогда
       // выбранный здесь пароль пустит в приложение.
       mode = "login";
       applyMode();
       byId("auth-email").value = email;
       byId("auth-password").value = "";
-      setNotice(
+      setMessage(
+        "auth-notice",
         "Заявка отправлена. Администратор подтвердит доступ — после этого можно войти с этим паролем.",
       );
       byId("auth-password").focus();
@@ -86,7 +81,7 @@ async function submit(event) {
     // инициализации, который мог бы разойтись с обычным запуском.
     window.location.reload();
   } catch (error) {
-    setError("auth-error", error.message || "Не удалось войти");
+    setMessage("auth-error", error.message || "Не удалось войти");
   } finally {
     button.disabled = false;
   }
@@ -127,12 +122,12 @@ async function submitPasswordChange(event) {
   event.preventDefault();
   const next = byId("password-new").value;
   if (next !== byId("password-repeat").value) {
-    setError("password-error", "Новые пароли не совпадают");
+    setMessage("password-error", "Новые пароли не совпадают");
     return;
   }
   const button = byId("password-submit");
   button.disabled = true;
-  setError("password-error", "");
+  setMessage("password-error", "");
   try {
     await API.post("/api/auth/password", {
       current_password: byId("password-current").value,
@@ -142,7 +137,7 @@ async function submitPasswordChange(event) {
     hideModal("password-modal");
     showToast("Пароль изменён; другие сеансы закрыты");
   } catch (error) {
-    setError("password-error", error.message || "Не удалось сменить пароль");
+    setMessage("password-error", error.message || "Не удалось сменить пароль");
   } finally {
     button.disabled = false;
   }
@@ -151,7 +146,7 @@ async function submitPasswordChange(event) {
 export function bindPasswordChange() {
   byId("change-password-btn").addEventListener("click", () => {
     byId("password-form").reset();
-    setError("password-error", "");
+    setMessage("password-error", "");
     showModal("password-modal");
     setTimeout(() => byId("password-current").focus(), 30);
   });

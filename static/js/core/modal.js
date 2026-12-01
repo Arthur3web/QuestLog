@@ -117,7 +117,7 @@ export function confirmDialog(
     byId("confirm-text").textContent = message;
     const ok = byId("confirm-ok");
     ok.textContent = okLabel;
-    ok.className = danger ? "btn-danger" : "btn-primary";
+    ok.className = danger ? "btn-delete" : "btn-primary";
 
     let done = false;
     const finish = (value) => {

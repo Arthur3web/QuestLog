@@ -36,6 +36,8 @@
 
   --danger: #9E3A2A;
   --danger-wash: rgba(158, 58, 42, 0.16);
+  /* Иконка корзины для единой кнопки удаления: маска красится currentColor. */
+  --icon-trash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6' fill='none' stroke='black' stroke-width='2' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E");
   --warning: #B4832A;
 
   --priority-high: #9E3A2A;
@@ -355,7 +357,8 @@ body {
 /* Кнопки панели фильтров (Сохранить/Удалить/Сбросить/Готово) держим
    одной высоты — независимо от капслока и жирности btn-primary. */
 .task-filters-panel .btn-primary,
-.task-filters-panel .btn-secondary {
+.task-filters-panel .btn-secondary,
+.task-filters-panel .btn-delete {
   min-height: 36px;
   padding-top: 0;
   padding-bottom: 0;
@@ -430,6 +433,22 @@ body {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-glow);
+}
+
+/* Счётчик заявок на доступ на кнопке «Пользователи». */
+.pending-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 /* ============================================================
@@ -981,7 +1000,6 @@ body {
 .remove-btn .icon { width: 14px; height: 14px; }
 .calendar-month-nav .icon { width: 15px; height: 15px; }
 .mini-meta .icon { width: 12px; height: 12px; }
-.btn-danger .icon { width: 14px; height: 14px; margin-right: 0; }
 
 .mini-meta {
   display: flex;
@@ -1866,22 +1884,42 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   pointer-events: none;
 }
 
-.btn-danger {
+.btn-delete {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   background: var(--danger-wash);
   color: var(--danger);
-  border: var(--border-width) solid var(--danger-wash);
+  border: var(--border-width) solid var(--danger);
   border-radius: var(--radius-sm);
   padding: 8px 14px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.btn-danger:hover { background: var(--danger-wash); border-color: var(--danger); }
+.btn-delete::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: var(--icon-trash) center / contain no-repeat;
+  mask: var(--icon-trash) center / contain no-repeat;
+}
+.btn-delete:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+}
+.btn-delete:disabled {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  color: var(--text-faint);
+  cursor: default;
+}
+.btn-delete:disabled::before { opacity: 0.65; }
 
 .btn-secondary {
   display: inline-flex;
@@ -4404,7 +4442,7 @@ html[data-theme="poster"] .toast {
    капслок мешает читать то, что набирает сам пользователь. --- */
 html[data-theme="poster"] .btn-primary,
 html[data-theme="poster"] .btn-secondary,
-html[data-theme="poster"] .btn-danger,
+html[data-theme="poster"] .btn-delete,
 html[data-theme="poster"] .icon-btn,
 html[data-theme="poster"] .theme-select,
 html[data-theme="poster"] .cal-filter {
@@ -4423,6 +4461,17 @@ html[data-theme="poster"] .btn-secondary:hover {
   border-color: var(--poster-ink);
   background: rgba(201, 162, 39, 0.22);
   color: var(--text);
+}
+/* На плакате кнопка удаления — бумажная табличка с киноварной рамкой. */
+html[data-theme="poster"] .btn-delete {
+  background: var(--poster-paper);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+html[data-theme="poster"] .btn-delete:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
 }
 html[data-theme="poster"] .cal-filter { border-color: var(--poster-ink); }
 html[data-theme="poster"] .cal-filter.active {

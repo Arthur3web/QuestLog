@@ -168,7 +168,7 @@
       <div class="task-filter-save-row">
         <input id="saved-view-name" type="text" maxlength="60" placeholder="Название вида" autocomplete="off">
         <button id="saved-view-save" class="btn-primary" type="button">Сохранить вид</button>
-        <button id="saved-view-delete" class="btn-secondary" type="button" disabled>Удалить вид</button>
+        <button id="saved-view-delete" class="btn-delete" type="button" disabled>Удалить вид</button>
       </div>
       <p class="hint-text">Перетаскивание задач отключается, пока активны фильтры.</p>
     </div>
@@ -378,7 +378,7 @@
         <button class="btn-secondary" type="button" data-doc-action="open"><span data-icon="eye"></span> Открыть</button>
         <button class="btn-secondary" type="button" data-doc-action="download"><span data-icon="download"></span> Скачать</button>
         <button class="btn-secondary" type="button" data-doc-action="rename"><span data-icon="edit"></span> Переименовать</button>
-        <button class="btn-danger" type="button" data-doc-action="delete"><span data-icon="trash"></span> Удалить</button>
+        <button class="btn-delete" type="button" data-doc-action="delete">Удалить</button>
       </div>
     </section>
   </div>
@@ -422,7 +422,7 @@
         <h3 id="mobile-actions-heading" class="mobile-tools-group-title">Действия</h3>
         <div class="footer-right" id="footer-actions">
           <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
-          <button id="manage-users-btn" class="icon-btn" type="button" title="Пользователи и роли" hidden>Пользователи</button>
+          <button id="manage-users-btn" class="icon-btn" type="button" title="Пользователи и роли" hidden>Пользователи<span id="pending-users-badge" class="pending-badge" hidden></span></button>
           <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление" hidden>Резервные копии</button>
           <button id="change-password-btn" class="icon-btn" type="button" title="Сменить свой пароль">Сменить пароль</button>
           <button id="logout-btn" class="icon-btn" type="button" title="Выйти из аккаунта">Выйти</button>
@@ -482,7 +482,7 @@
         </label>
         <div class="template-actions">
           <button id="tm-template-apply" class="btn-secondary" type="button" disabled>Применить</button>
-          <button id="tm-template-delete" class="btn-secondary" type="button" disabled>Удалить шаблон</button>
+          <button id="tm-template-delete" class="btn-delete" type="button" disabled>Удалить шаблон</button>
         </div>
         <span id="tm-template-info" class="hint-text"></span>
       </section>
@@ -593,7 +593,7 @@
       </section>
     </div>
     <div class="modal-footer">
-      <button id="tm-delete" class="btn-danger" title="Удалить задачу"><span data-icon="trash"></span> Удалить</button>
+      <button id="tm-delete" class="btn-delete" title="Удалить задачу">Удалить</button>
       <div class="footer-actions">
         <span id="tm-saved-hint" class="saved-hint"></span>
         <button id="tm-save-template" class="btn-secondary" type="button" hidden>Сохранить как шаблон</button>
@@ -641,7 +641,7 @@
           <button id="user-create-submit" class="btn-primary" type="submit">Создать</button>
         </div>
       </form>
-      <p class="hint-text">Пароль нельзя посмотреть: администратор задаёт новый, и старые сессии пользователя после этого закрываются. Свой пароль каждый меняет сам кнопкой «Сменить пароль» в нижней панели; свою учётную запись удалить или отключить нельзя.</p>
+      <p class="hint-text">Пароль нельзя посмотреть: администратор задаёт новый, и старые сессии пользователя после этого закрываются. Свой пароль каждый меняет сам кнопкой «Сменить пароль» в нижней панели. Свою роль, отключение и удаление своей учётной записи через эту панель изменить нельзя.</p>
     </div>
   </div>
 </div>
@@ -733,7 +733,7 @@
       <span></span>
       <div class="footer-actions">
         <button id="confirm-cancel" class="btn-secondary">Отмена</button>
-        <button id="confirm-ok" class="btn-danger">Удалить</button>
+        <button id="confirm-ok" class="btn-delete">Удалить</button>
       </div>
     </div>
   </div>

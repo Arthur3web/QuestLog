@@ -44,6 +44,16 @@ def _test_client(tmp_path, monkeypatch):
     return server.app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def _reset_auth_attempts():
+    """Счётчики перебора живут в памяти процесса — между тестами их чистим."""
+    with server._ATTEMPTS_LOCK:
+        server._ATTEMPTS.clear()
+    yield
+    with server._ATTEMPTS_LOCK:
+        server._ATTEMPTS.clear()
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     """Flask-клиент на временной базе, вошедший администратором."""
