@@ -235,6 +235,7 @@ async function mayDiscardTaskModal() {
     {
       title: "Несохранённые изменения",
       okLabel: "Отменить изменения",
+      deleteAction: false,
     }
   );
 }
@@ -249,6 +250,7 @@ function setTaskModalCloseGuard() {
       {
         title: "Несохранённые изменения",
         okLabel: "Отменить изменения",
+        deleteAction: false,
       }
     );
   });
@@ -443,7 +445,7 @@ function renderSubtasks(subtasks) {
     row.innerHTML = `
       <input type="checkbox" ${s.done ? "checked" : ""}>
       <textarea class="subtask-title" rows="1" spellcheck="false">${escapeHtml(s.title)}</textarea>
-      <button class="remove-btn" title="Удалить">${ICONS.close}</button>
+      <button class="remove-btn" type="button" title="Удалить" aria-label="Удалить подзадачу «${escapeHtml(s.title)}»">${ICONS.close}</button>
     `;
     const checkbox = row.querySelector('input[type="checkbox"]');
     const titleInput = row.querySelector(".subtask-title");
@@ -661,7 +663,7 @@ function renderAttachments(attachments) {
       <a href="${downloadUrl}" title="${linkTitle}">${escapeHtml(a.filename)}</a>
       <div class="attachment-meta">
         <span class="size">${formatSize(a.size_bytes)}</span>
-        <button type="button" class="remove-btn" title="Удалить">${ICONS.close}</button>
+        <button type="button" class="remove-btn" title="Удалить" aria-label="Удалить вложение «${escapeHtml(a.filename)}»">${ICONS.close}</button>
       </div>
     `;
     const link = row.querySelector("a");
@@ -746,14 +748,15 @@ function renderComments(comments) {
   }
   comments.forEach(c => {
     const author = userById(c.user_id);
+    const authorName = author ? author.name : "Удалённый участник";
     const row = document.createElement("div");
     row.className = "comment-item";
     row.innerHTML = `
       <div class="comment-head">
-        <span class="author">${author ? escapeHtml(author.name) : "Удалённый участник"}</span>
+        <span class="author">${escapeHtml(authorName)}</span>
         <span>${formatDateTime(c.created_at)}</span>
-        <button class="edit-btn" title="Редактировать">${ICONS.edit}</button>
-        <button class="remove-btn" title="Удалить">${ICONS.close}</button>
+        <button class="edit-btn" type="button" title="Редактировать">${ICONS.edit}</button>
+        <button class="remove-btn" type="button" title="Удалить" aria-label="Удалить комментарий: ${escapeHtml(authorName)}">${ICONS.close}</button>
       </div>
       <div class="comment-body">${escapeHtml(c.text)}</div>
       <div class="comment-editor" hidden>

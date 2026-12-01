@@ -1488,6 +1488,40 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 }
 .dependency-task-link:hover { color: var(--accent); }
 
+/* Компактное удаление в плотных строках. Полноразмерная кнопка здесь
+   раздувает строку, поэтому крестик остаётся отдельным контролом,
+   но у подзадач, зависимостей, вложений, комментариев, записей времени
+   и обновлений у него одна геометрия. */
+.attachment-item .remove-btn,
+.comment-item .remove-btn,
+.dependency-item .remove-btn,
+.subtask-item .remove-btn,
+.time-entry-item .remove-btn,
+.project-update-actions .remove-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.attachment-item .remove-btn:hover,
+.comment-item .remove-btn:hover,
+.dependency-item .remove-btn:hover,
+.subtask-item .remove-btn:hover,
+.time-entry-item .remove-btn:hover,
+.project-update-actions .remove-btn:hover { color: var(--danger); }
+.project-update-actions .remove-btn .icon { width: 14px; height: 14px; }
+
 .attachment-list, .comment-list {
   display: flex;
   flex-direction: column;
@@ -1523,28 +1557,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   flex-shrink: 0;
 }
 .attachment-item .size { color: var(--text-faint); flex-shrink: 0; }
-.attachment-item .preview-btn,
-.attachment-item .remove-btn { flex-shrink: 0; }
-.attachment-item .remove-btn,
-.comment-item .remove-btn {
-  margin-left: auto;
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 14px;
-  border-radius: var(--radius-sm);
-  transition: color 0.15s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.attachment-item .remove-btn:hover,
-.comment-item .remove-btn:hover { color: var(--danger); }
-.attachment-item .remove-btn { margin-left: 0; }
+.attachment-item .preview-btn { flex-shrink: 0; }
 
 .preview-btn {
   border: none;
@@ -1698,8 +1711,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .comment-item .comment-body { font-size: 13px; white-space: pre-wrap; }
 /* Кнопки правки и удаления комментария: правка рядом с удалением,
    удаление прижато к правому краю */
-.comment-item .edit-btn,
-.comment-item .remove-btn {
+.comment-item .edit-btn {
   border: none;
   background: transparent;
   color: var(--text-faint);
@@ -1713,9 +1725,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 }
 .comment-item .edit-btn:hover { color: var(--accent); }
 .comment-item .remove-btn { margin-left: auto; }
-.comment-item .remove-btn:hover { color: var(--danger); }
-.comment-item .edit-btn .icon,
-.comment-item .remove-btn .icon { width: 13px; height: 13px; }
+.comment-item .edit-btn .icon { width: 13px; height: 13px; }
 
 /* Редактор комментария: textarea растёт под текст,
    кнопки справа, как у композера */
@@ -1835,15 +1845,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
 .subtask-item .remove-btn {
   align-self: flex-start;
   margin-top: 2px;
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 14px;
-  border-radius: var(--radius-sm);
-  transition: color 0.15s;
 }
-.subtask-item .remove-btn:hover { color: var(--danger); }
 
 .subtask-composer {
   display: flex;
@@ -1908,6 +1910,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   -webkit-mask: var(--icon-trash) center / contain no-repeat;
   mask: var(--icon-trash) center / contain no-repeat;
 }
+.btn-delete.no-icon::before { display: none; }
 .btn-delete:hover {
   background: var(--danger);
   border-color: var(--danger);
@@ -1974,17 +1977,6 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   letter-spacing: 0.06em;
   color: var(--text-muted);
 }
-.user-row .remove-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 14px;
-  display: flex;
-  align-items: center;
-}
-.user-row .remove-btn:hover { color: var(--danger); }
-.user-row .remove-btn:disabled { opacity: 0.35; cursor: default; }
 .user-password-form {
   display: flex;
   flex-wrap: wrap;
@@ -2894,17 +2886,18 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 .doc-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .doc-action-menu { display: none; }
 .doc-actions a.preview-btn { text-decoration: none; }
-/* Три кнопки справа — одна на всех: одинаковый размер, рамка и цвет.
-   appearance:none обязателен: без него движок окна приложения может
-   подрисовать системный фон кнопки, и крестик выглядит выбитым. */
+/* Три кнопки справа — одна на всех: тот же компактный размер, что и
+   у остальных крестиков, общая рамка и цвет. appearance:none
+   обязателен: без него движок окна приложения может подрисовать
+   системный фон кнопки, и крестик выглядит выбитым. */
 .doc-actions .preview-btn, .doc-actions .remove-btn {
   appearance: none;
   -webkit-appearance: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: none;
   background: transparent;
@@ -3759,21 +3752,7 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   min-width: 72px;
   text-align: right;
 }
-.time-entry-item .remove-btn {
-  flex-shrink: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 14px;
-  border-radius: var(--radius-sm);
-  padding: 2px;
-  transition: color 0.15s, background 0.15s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.time-entry-item .remove-btn:hover { color: var(--danger); background: var(--danger-wash); }
+/* Крестик времени использует общий компактный размер выше. */
 @media (max-width: 520px) {
   /* На узком экране интервал переезжает под имя: тремя колонками
      в строку уже не помещается. */
@@ -4472,6 +4451,11 @@ html[data-theme="poster"] .btn-delete:hover {
   background: var(--danger);
   border-color: var(--danger);
   color: var(--on-accent);
+}
+html[data-theme="poster"] .btn-delete:disabled {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  color: var(--text-faint);
 }
 html[data-theme="poster"] .cal-filter { border-color: var(--poster-ink); }
 html[data-theme="poster"] .cal-filter.active {

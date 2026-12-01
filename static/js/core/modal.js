@@ -110,14 +110,18 @@ export function hideModal(id) {
 // Promise-based confirm dialog (no native window.confirm)
 export function confirmDialog(
   message,
-  { title = "Подтверждение", okLabel = "Удалить", danger = true } = {},
+  { title = "Подтверждение", okLabel = "Удалить", danger = true, deleteAction = true } = {},
 ) {
   return new Promise((resolve) => {
     byId("confirm-title").textContent = title;
     byId("confirm-text").textContent = message;
     const ok = byId("confirm-ok");
     ok.textContent = okLabel;
-    ok.className = danger ? "btn-delete" : "btn-primary";
+    // Корзина уместна только у удаления; «Восстановить» и «Отменить
+    // изменения» остаются красными, но без иконки.
+    ok.className = danger
+      ? `btn-delete${deleteAction ? "" : " no-icon"}`
+      : "btn-primary";
 
     let done = false;
     const finish = (value) => {

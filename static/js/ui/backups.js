@@ -63,7 +63,12 @@ async function downloadBackup(button) {
 async function restoreBackup(source, restoreButton, fileInput = null) {
   const confirmed = await confirmDialog(
     "Текущие данные будут заменены выбранной копией. Перед восстановлением QuestLog сохранит текущие данные в отдельную копию.",
-    { title: "Восстановление", okLabel: "Восстановить", danger: true },
+    {
+      title: "Восстановление",
+      okLabel: "Восстановить",
+      danger: true,
+      deleteAction: false,
+    },
   );
   if (!confirmed) {
     if (fileInput) fileInput.value = "";
