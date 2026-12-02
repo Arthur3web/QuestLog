@@ -5,6 +5,7 @@ import { showToast } from "../core/toast.js";
 import { TAG_PRESETS } from "../core/config.js";
 import { boards, currentBoardId } from "../domain/store.js";
 import { loadState } from "../domain/state-loader.js";
+import { syncSelect } from "./select-picker.js";
 
 let currentBulkTaskId = null;
 
@@ -75,6 +76,7 @@ async function populateBoardSelect() {
     sel.appendChild(opt);
   });
   populateColumnSelect();
+  syncSelect(sel);
 }
 
 async function populateColumnSelect() {
@@ -97,6 +99,7 @@ async function populateColumnSelect() {
   } catch (e) {
     showToast("Не удалось загрузить колонки доски");
   }
+  syncSelect(sel);
 }
 
 async function executeBulkMove() {

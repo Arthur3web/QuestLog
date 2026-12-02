@@ -93,11 +93,17 @@ function bindPickerGlobalEvents() {
   });
 }
 
-// Ручная синхронизация больше не обязательна: сеттер select.value
-// перехватывается в enhanceSelect и обновляет кнопку автоматически;
-// этот экспорт оставлен для совместимости.
+// Ручная синхронизация: обычно не нужна (сеттер value перехвачен),
+// но полезна, если override не сработал или значение менялось без события.
 export function syncSelect(select) {
   pickerControllers.get(select)?.sync();
+}
+
+// Устанавливает значение и синхронизирует подпись кнопки пикера.
+// Используйте вместо прямого `select.value = x`, чтобы не забыть sync.
+export function setSelectValue(select, value) {
+  select.value = value;
+  syncSelect(select);
 }
 
 // Убираем picker вместе с его меню в <body> (динамические списки ролей).
@@ -312,7 +318,7 @@ export function enhanceSelect(select, config = {}) {
     if (!search) return;
     if (option) search.setAttribute("aria-activedescendant", option.id);
     else search.removeAttribute("aria-activedescendant");
-    option?.scrollIntoView({ block: "nearest" });
+    option?.scrollIntoView?.({ block: "nearest" });
   }
 
   function resetSearchActive() {
@@ -330,7 +336,11 @@ export function enhanceSelect(select, config = {}) {
   }
 
   function open() {
-    if (!popup.hidden || trigger.disabled) return;
+    if (!popup.hidden) return;
+    // Страховка: подтягиваем подпись кнопки на случай, если сеттер
+    // value не был перехвачен или значение менялось без события change.
+    sync();
+    if (trigger.disabled) return;
     if (search) search.value = "";
     renderMenu();
     popup.hidden = false;
@@ -434,7 +444,7 @@ export function enhanceSelect(select, config = {}) {
     list[next].focus();
   });
 
-  // Варианты статуса и исполнителя обновляются динамически.
+    // Варианты статуса и исполнителя обновляются динамически.
   const observer = new MutationObserver(() => {
     sync();
     if (!popup.hidden) {
@@ -461,10 +471,10 @@ export function enhanceSelect(select, config = {}) {
     delete select.dataset.selectPickerReady;
   }
 
-  // Автосинхронизация: программная запись select.value обновляет кнопку
-  // без ручных вызовов syncSelect. Если переопределить сеттер не удалось,
-  // остаёмся на слушателе change как на запасном варианте.
-  let setterOverridden = false;
+  // Автосинхронизация: перехватываем сеттер select.value, чтобы запись
+  // programmatic обновляла кнопку без ручных syncSelect. Если переопределить
+  // не удалось (нестандартная среда), остаётся sync() при open() и ручной
+  // syncSelect/select.value + dispatchEvent("change") (глобальный слушатель).
   try {
     const proto = Object.getPrototypeOf(select);
     const desc = Object.getOwnPropertyDescriptor(proto, "value");
@@ -474,13 +484,9 @@ export function enhanceSelect(select, config = {}) {
         set(v) { desc.set.call(this, v); sync(); },
         configurable: true,
       });
-      setterOverridden = true;
     }
   } catch (e) {
-    setterOverridden = false;
-  }
-  if (!setterOverridden) {
-    select.addEventListener("change", sync);
+    // переопределение не удалось — см. комментарий выше
   }
   sync();
   const controller = {

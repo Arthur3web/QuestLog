@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enhanceSelect } from "../../static/js/ui/select-picker.js";
+import { enhanceSelect, syncSelect } from "../../static/js/ui/select-picker.js";
 
 const controllers = [];
 
@@ -40,7 +40,7 @@ function popup() {
   return document.querySelector('[data-testid="select-picker-popup"]');
 }
 
-test("opens and shows options", () => {
+test("opens, shows options and positions popup", () => {
   const select = makeSelect();
   enhance(select, {});
   const trigger = triggerOf(select);
@@ -48,9 +48,9 @@ test("opens and shows options", () => {
   const p = popup();
   assert.equal(p.hidden, false, "popup should open");
   const opts = p.querySelectorAll('[data-testid="select-picker-option"]');
-  assert.ok(opts.length >= 4, "should render options");
-  const values = [...opts].map((o) => o.dataset.value);
-  assert.deepEqual(values, ["", "low", "medium", "high"]);
+  assert.equal(opts.length, 4, "should render all options");
+  assert.deepEqual([...opts].map((o) => o.dataset.value), ["", "low", "medium", "high"]);
+  assert.ok(p.style.maxHeight && p.style.maxHeight !== "0px", "popup should have non-zero maxHeight");
   cleanup();
 });
 
@@ -73,12 +73,10 @@ test("selects an option and closes", () => {
 test("Tab closes the picker", () => {
   const select = makeSelect();
   enhance(select, {});
-  const trigger = triggerOf(select);
-  trigger.click();
+  triggerOf(select).click();
   const p = popup();
   assert.equal(p.hidden, false);
-  const ev = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
-  p.dispatchEvent(ev);
+  p.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
   assert.equal(p.hidden, true, "Tab should close popup");
   cleanup();
 });
@@ -86,17 +84,15 @@ test("Tab closes the picker", () => {
 test("Escape closes the picker", () => {
   const select = makeSelect();
   enhance(select, {});
-  const trigger = triggerOf(select);
-  trigger.click();
+  triggerOf(select).click();
   const p = popup();
   assert.equal(p.hidden, false);
-  const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-  document.dispatchEvent(ev);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   assert.equal(p.hidden, true, "Escape should close popup");
   cleanup();
 });
 
-test("syncs after programmatic value change", () => {
+test("syncs after programmatic value change (auto)", () => {
   const select = makeSelect();
   enhance(select, {});
   const trigger = triggerOf(select);
@@ -106,5 +102,90 @@ test("syncs after programmatic value change", () => {
   select.value = "";
   const emptyOpt = select.options[Array.from(select.options).findIndex((o) => o.value === "")];
   assert.equal(trigger.textContent.trim(), emptyOpt.textContent.trim());
+  cleanup();
+});
+
+test("syncs after programmatic value change with change event", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  const trigger = triggerOf(select);
+  select.value = "low";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  const lowOpt = select.options[Array.from(select.options).findIndex((o) => o.value === "low")];
+  assert.equal(trigger.textContent.trim(), lowOpt.textContent.trim());
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  const emptyOpt = select.options[Array.from(select.options).findIndex((o) => o.value === "")];
+  assert.equal(trigger.textContent.trim(), emptyOpt.textContent.trim());
+  cleanup();
+});
+
+test("syncs after programmatic value change via syncSelect", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  const trigger = triggerOf(select);
+  select.value = "high";
+  syncSelect(select);
+  const highOpt = select.options[Array.from(select.options).findIndex((o) => o.value === "high")];
+  assert.equal(trigger.textContent.trim(), highOpt.textContent.trim());
+  cleanup();
+});
+
+test("search filters options", () => {
+  const select = makeSelect();
+  enhance(select, { searchable: true });
+  triggerOf(select).click();
+  const p = popup();
+  const search = p.querySelector(".select-picker-search");
+  assert.ok(search, "search input exists");
+  search.value = "med";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const opts = p.querySelectorAll('[data-testid="select-picker-option"]');
+  assert.equal(opts.length, 1, "only matching option remains");
+  assert.equal(opts[0].dataset.value, "medium", "matched option is medium");
+  cleanup();
+});
+
+test("keyboard navigation moves focus", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  triggerOf(select).click();
+  const p = popup();
+  const opts = [...p.querySelectorAll('[data-testid="select-picker-option"]')];
+  assert.equal(document.activeElement, opts[0], "first option focused");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, opts[1], "ArrowDown moves to next");
+  opts[2].focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, opts[0], "Home moves to first");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, opts[opts.length - 1], "End moves to last");
+  cleanup();
+});
+
+test("destroy removes controller and restores select", () => {
+  const select = makeSelect();
+  const controller = enhanceSelect(select, {});
+  assert.equal(select.dataset.selectPickerReady, "1", "ready flag set");
+  controller.destroy();
+  assert.equal(select.dataset.selectPickerReady, undefined, "ready flag cleared");
+  assert.equal(document.querySelector('[data-testid="select-picker-popup"]'), null, "popup removed");
+  select.value = "high";
+  assert.equal(select.value, "high", "value assignment works after destroy");
+  const c2 = enhanceSelect(select, {});
+  assert.ok(c2, "re-enhance works");
+  controllers.push(c2);
+  cleanup();
+});
+
+test("limitToInitialOptions renders initial options", () => {
+  const select = makeSelect(["a", "b", "c"]);
+  const controller = enhance(select, { limitToInitialOptions: true });
+  triggerOf(select).click();
+  const p = popup();
+  assert.equal(p.hidden, false, "popup opens");
+  const opts = p.querySelectorAll('[data-testid="select-picker-option"]');
+  assert.equal(opts.length, 3, "all initial options rendered");
+  assert.doesNotThrow(() => controller.sync());
   cleanup();
 });
