@@ -190,6 +190,82 @@ test("computePickerPosition flips above when space below is tight", () => {
   assert.ok(r.width >= 180);
 });
 
+test("computePickerPosition does not flip when space below meets threshold", () => {
+  // spaceBelow (250) >= MENU_FLIP_THRESHOLD (220): threshold gate prevents flip
+  // even though limitedHeight is huge and spaceAbove is larger.
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 300, rectBottom: 338, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [100, 100, 100], chromeHeight: 0,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  assert.equal(r.openAbove, false);
+});
+
+test("computePickerPosition clamps width to viewport", () => {
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 30, rectWidth: 1000,
+    viewportWidth: 300, viewportHeight: 600,
+    itemHeights: [20], chromeHeight: 0,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  assert.equal(r.width, 300 - 8 * 2, "width clamped to viewport minus margins");
+});
+
+test("computePickerPosition applies minWidth floor", () => {
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 30, rectWidth: 50,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20], chromeHeight: 0,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  assert.equal(r.width, 180, "width raised to minWidth");
+});
+
+test("computePickerPosition caps maxHeight by available space", () => {
+  // available = max(96, spaceBelow=50) = 96, so maxHeight = 96
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 542, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [100, 100, 100], chromeHeight: 10,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  assert.equal(r.maxHeight, 96, "maxHeight capped by available space floor");
+  assert.equal(r.openAbove, false);
+});
+
+test("computePickerPosition caps maxHeight by menuMaxHeight", () => {
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 30, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20, 20, 20], chromeHeight: 10,
+    visibleOptionLimit: 0, minWidth: 180, menuMaxHeight: 40,
+  });
+  assert.equal(r.maxHeight, 40, "maxHeight capped by menuMaxHeight");
+});
+
+test("computePickerPosition applies visibleOptionLimit", () => {
+  // 5 items of 20px, limit 2 => limitedHeight = chromeHeight(10) + 20*2 = 50
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 30, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20, 20, 20, 20, 20], chromeHeight: 10,
+    visibleOptionLimit: 2, minWidth: 180,
+  });
+  assert.equal(r.maxHeight, 50, "limitedHeight uses visibleOptionLimit");
+});
+
+test("computePickerPosition clamps left to viewport", () => {
+  const r = computePickerPosition({
+    rectLeft: 900, rectTop: 10, rectBottom: 30, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20], chromeHeight: 0,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  // width = min(max(100,180), 984) = 180; left = max(8, min(900, 1000-180-8=812)) = 812
+  assert.equal(r.left, 812, "left clamped to keep popup in viewport");
+});
+
 test("type-ahead single char jumps to matching option", () => {
   const select = makeSelect();
   enhance(select, {});
