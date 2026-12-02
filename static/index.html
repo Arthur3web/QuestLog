@@ -128,42 +128,42 @@
               aria-label="Закрыть фильтры"><span data-icon="close"></span></button>
     </div>
     <div class="task-filters-content">
-      <label class="task-filter-field">
-        <span>Сохранённое представление</span>
-        <select id="saved-view-select" aria-label="Сохранённое представление"></select>
-      </label>
+      <div class="task-filter-field">
+        <span id="saved-view-label">Сохранённое представление</span>
+        <select id="saved-view-select" aria-labelledby="saved-view-label"></select>
+      </div>
       <div class="task-filter-grid">
-        <label class="task-filter-field">
-          <span>Исполнитель</span>
-          <select id="task-filter-assignee">
+        <div class="task-filter-field">
+          <span id="task-filter-assignee-label">Исполнитель</span>
+          <select id="task-filter-assignee" aria-labelledby="task-filter-assignee-label">
             <option value="">Все</option>
             <option value="unassigned">Без исполнителя</option>
           </select>
-        </label>
-        <label class="task-filter-field">
-          <span>Приоритет</span>
-          <select id="task-filter-priority">
+        </div>
+        <div class="task-filter-field">
+          <span id="task-filter-priority-label">Приоритет</span>
+          <select id="task-filter-priority" aria-labelledby="task-filter-priority-label">
             <option value="">Любой</option>
             <option value="high">Высокий</option>
             <option value="medium">Средний</option>
             <option value="normal">Обычный</option>
             <option value="low">Низкий</option>
           </select>
-        </label>
+        </div>
         <label class="task-filter-field">
           <span>Тег содержит</span>
           <input id="task-filter-tag" type="search" maxlength="80" autocomplete="off" placeholder="Например, Работа">
         </label>
-        <label class="task-filter-field">
-          <span>Срок</span>
-          <select id="task-filter-due">
+        <div class="task-filter-field">
+          <span id="task-filter-due-label">Срок</span>
+          <select id="task-filter-due" aria-labelledby="task-filter-due-label">
             <option value="">Любой</option>
             <option value="overdue">Просрочено</option>
             <option value="today">На сегодня</option>
             <option value="week">На 7 дней</option>
             <option value="none">Без срока</option>
           </select>
-        </label>
+        </div>
       </div>
       <div class="task-filter-save-row">
         <input id="saved-view-name" type="text" maxlength="60" placeholder="Название вида" autocomplete="off">
@@ -408,14 +408,13 @@
             <span class="setting-label-mobile">Вы вошли как</span>
             <span id="current-user-name" class="current-user-name"></span>
           </div>
-          <label class="mobile-setting-field theme-field">
-            <span class="setting-label-desktop">Тема:</span>
-            <span class="setting-label-mobile">Тема оформления</span>
-            <select id="theme-select" class="theme-select" aria-label="Тема оформления">
+          <div class="mobile-setting-field theme-field" role="group" aria-labelledby="theme-select-label">
+            <span id="theme-select-label" class="setting-label-mobile">Тема оформления</span>
+            <select id="theme-select" class="theme-select" aria-labelledby="theme-select-label">
               <option value="retro" data-icon-text="theme">Ретро</option>
               <option value="poster" data-icon-text="themePoster">Плакат</option>
             </select>
-          </label>
+          </div>
         </div>
       </section>
       <section class="mobile-tools-group" aria-labelledby="mobile-actions-heading">
@@ -474,12 +473,12 @@
         Использовать шаблон…
       </button>
       <section id="tm-template-section" class="tm-template-section" hidden>
-        <label class="tm-field">
-          <span>Создать из шаблона</span>
-          <select id="tm-template-select">
+        <div class="tm-field">
+          <span id="tm-template-select-label" class="tm-field-label">Создать из шаблона</span>
+          <select id="tm-template-select" aria-labelledby="tm-template-select-label">
             <option value="">Выберите шаблон…</option>
           </select>
-        </label>
+        </div>
         <div class="template-actions">
           <button id="tm-template-apply" class="btn-secondary" type="button" disabled>Применить</button>
           <button id="tm-template-delete" class="btn-delete" type="button" disabled>Удалить шаблон</button>
@@ -494,54 +493,68 @@
       </div>
 
       <div class="tm-meta-grid">
-        <label class="tm-field">
-          <span>Статус</span>
-          <select id="tm-column"></select>
-        </label>
-        <label class="tm-field">
-          <span>Приоритет</span>
-          <select id="tm-priority">
+        <div class="tm-field">
+          <span id="tm-column-label" class="tm-field-label">Статус</span>
+          <select id="tm-column" aria-labelledby="tm-column-label"></select>
+        </div>
+        <div class="tm-field">
+          <span id="tm-priority-label" class="tm-field-label">Приоритет</span>
+          <select id="tm-priority" aria-labelledby="tm-priority-label">
             <option value="high">Высокий</option>
             <option value="medium">Средний</option>
             <option value="normal">Обычный</option>
             <option value="low">Низкий</option>
           </select>
-        </label>
-        <label class="tm-field">
-          <span>Исполнитель</span>
-          <select id="tm-assignee"></select>
-        </label>
-        <label class="tm-field">
-          <span>Срок</span>
+        </div>
+        <div class="tm-field">
+          <span id="tm-assignee-label" class="tm-field-label">Исполнитель</span>
+          <select id="tm-assignee" aria-labelledby="tm-assignee-label"></select>
+        </div>
+        <div class="tm-field">
+          <span id="tm-due-label" class="tm-field-label">Срок</span>
           <span class="dp-input-wrap">
-            <input id="tm-due" type="date" autocomplete="off">
+            <input id="tm-due" type="date" autocomplete="off" aria-labelledby="tm-due-label">
           </span>
-        </label>
-        <label class="tm-field">
-          <span>Повторять</span>
-          <select id="tm-recurrence">
+        </div>
+        <div class="tm-field">
+          <span id="tm-recurrence-label" class="tm-field-label">Повторять</span>
+          <select id="tm-recurrence" aria-labelledby="tm-recurrence-label">
             <option value="none">Не повторять</option>
             <option value="daily">Ежедневно</option>
             <option value="weekly">Еженедельно</option>
             <option value="monthly">Ежемесячно</option>
           </select>
-        </label>
-        <label class="tm-field" style="grid-column: 1 / -1;">
-          <span>Теги</span>
-          <input id="tm-tags" placeholder="через запятую" autocomplete="off">
-        </label>
+        </div>
+        <div class="tm-field" style="grid-column: 1 / -1;">
+          <span id="tm-tags-label" class="tm-field-label">Теги</span>
+          <input id="tm-tags" placeholder="через запятую" autocomplete="off" aria-labelledby="tm-tags-label">
+        </div>
       </div>
       <div id="tm-tag-presets" class="tag-preset-row"></div>
 
-      <label class="tm-field tm-desc-field">
-        <span>Описание</span>
-        <textarea id="tm-description" rows="2" placeholder="Подробности задачи…"></textarea>
-      </label>
+      <div class="tm-field tm-desc-field">
+        <span id="tm-description-label" class="tm-field-label">Описание</span>
+        <textarea id="tm-description" rows="2" placeholder="Подробности задачи…"
+                  aria-labelledby="tm-description-label"></textarea>
+      </div>
 
       <section class="tm-section" id="tm-dependencies-section">
         <h3>Зависимости</h3>
         <div class="dependency-composer">
-          <select id="tm-dependency-select" aria-label="Задача, от которой зависит эта задача"></select>
+          <div class="dependency-picker" id="tm-dependency-picker">
+            <button id="tm-dependency-trigger" class="dependency-trigger" type="button"
+                    aria-haspopup="listbox" aria-expanded="false" aria-controls="tm-dependency-popover">
+              <span id="tm-dependency-label" class="dependency-trigger-label">Выберите задачу…</span>
+              <span class="dependency-chevron" data-icon="chevronDown" aria-hidden="true"></span>
+            </button>
+            <div id="tm-dependency-popover" class="dependency-popover" hidden>
+              <input id="tm-dependency-search" class="dependency-search" type="search"
+                     placeholder="Поиск по названию или колонке" autocomplete="off"
+                     aria-label="Поиск задачи" role="combobox" aria-autocomplete="list"
+                     aria-expanded="false" aria-controls="tm-dependency-options">
+              <div id="tm-dependency-options" class="dependency-options" role="listbox" aria-label="Задачи"></div>
+            </div>
+          </div>
           <button id="tm-dependency-add" class="btn-secondary" type="button">+ добавить</button>
         </div>
         <div id="tm-dependencies" class="dependency-list"></div>
@@ -629,13 +642,13 @@
             <input id="user-new-password" type="password" minlength="8" maxlength="200"
                    autocomplete="new-password" required>
           </label>
-          <label class="tm-field">
-            <span>Роль</span>
-            <select id="user-new-role">
+          <div class="tm-field">
+            <span id="user-new-role-label" class="tm-field-label">Роль</span>
+            <select id="user-new-role" aria-labelledby="user-new-role-label">
               <option value="member">Участник</option>
               <option value="admin">Администратор</option>
             </select>
-          </label>
+          </div>
         </div>
         <div class="user-create-actions">
           <button id="user-create-submit" class="btn-primary" type="submit">Создать</button>
@@ -748,18 +761,18 @@
     </div>
     <div class="modal-body">
       <p id="bm-hint" class="hint-text">Если колонка не выбрана — задачи распределяются по колонкам целевой доски с теми же названиями.</p>
-      <label class="tm-field" id="bm-tag-field">
-        <span>Тег</span>
-        <select id="bm-tag"></select>
-      </label>
-      <label class="tm-field">
-        <span>Целевая доска</span>
-        <select id="bm-board"></select>
-      </label>
-      <label class="tm-field">
-        <span>Целевая колонка <em>(необязательно)</em></span>
-        <select id="bm-column"></select>
-      </label>
+      <div class="tm-field" id="bm-tag-field">
+        <span id="bm-tag-label" class="tm-field-label">Тег</span>
+        <select id="bm-tag" aria-labelledby="bm-tag-label"></select>
+      </div>
+      <div class="tm-field">
+        <span id="bm-board-label" class="tm-field-label">Целевая доска</span>
+        <select id="bm-board" aria-labelledby="bm-board-label"></select>
+      </div>
+      <div class="tm-field">
+        <span id="bm-column-label" class="tm-field-label">Целевая колонка <em>(необязательно)</em></span>
+        <select id="bm-column" aria-labelledby="bm-column-label"></select>
+      </div>
     </div>
     <div class="modal-footer">
       <span></span>
@@ -794,15 +807,15 @@
 <div id="task-context-menu" class="context-menu hidden">
  <button class="context-menu-item" data-action="open">Открыть</button>
  <div class="context-menu-sep"></div>
- <label class="context-menu-field">
-    <span class="cm-label">Приоритет</span>
-    <select id="cm-priority">
+ <div class="context-menu-field">
+    <span class="cm-label" id="cm-priority-label">Приоритет</span>
+    <select id="cm-priority" aria-labelledby="cm-priority-label">
       <option value="high">Высокий</option>
       <option value="medium">Средний</option>
       <option value="normal">Обычный</option>
       <option value="low">Низкий</option>
     </select>
- </label>
+ </div>
  <label class="context-menu-field">
     <span class="cm-label">Исполнитель</span>
     <select id="cm-assignee"></select>

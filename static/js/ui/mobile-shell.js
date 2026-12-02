@@ -70,13 +70,17 @@ export function bindMobileShell() {
     // На мобильном тап по действию в выезжающей панели закрывает её. На
     // десктопе та же панель — постоянно видимая часть футера, и закрывать
     // её нельзя: вместе с ней пропадают «Мои задачи», «Выйти» и копии.
-    if (button && button.id !== "mobile-tools-close" && media.matches) {
+    // Селектор — не действие: он раскрывает меню, а панель должна остаться.
+    if (button && !button.closest(".select-picker")
+        && button.id !== "mobile-tools-close" && media.matches) {
       setOpen(false);
     }
   }, true);
   document.addEventListener("keydown", event => {
     if (panel.hidden || !media.matches) return;
     if (event.key === "Escape") {
+      // Открытое меню селектора закрывается первым; панель остаётся.
+      if (document.querySelector(".select-picker-popup:not([hidden])")) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       setOpen(false);

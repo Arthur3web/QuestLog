@@ -481,6 +481,16 @@ body {
   border-left: 1px solid var(--border-soft);
 }
 .mobile-setting-grid { display: flex; align-items: center; gap: 12px; }
+/* Тема — отдельный контрол: тонкая черта в промежутке отделяет его от имени. */
+.mobile-setting-grid > .theme-field { position: relative; }
+.mobile-setting-grid > .theme-field::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 2px;
+  bottom: 2px;
+  border-left: 1px solid var(--border-soft);
+}
 .mobile-tools-group-title { display: none; }
 .mobile-setting-field {
   display: flex;
@@ -838,83 +848,151 @@ body {
 .priority-mark.priority-normal { background: var(--priority-normal); }
 .priority-mark.priority-low { background: var(--priority-low); }
 
-/* Выбор приоритета (модалка задачи, фильтры): кнопка с тем же
-   штампом и меню-списком. Родной <select> остаётся в DOM ради
-   значения и события change, но пользователю не показывается. */
-.priority-picker { position: relative; display: block; min-width: 0; }
-.priority-picker-native { display: none; }
-.priority-picker-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* ============================================================
+   Select picker — один выпадающий список на всё приложение
+   ============================================================ */
+.select-picker {
+  position: relative;
+  display: block;
   width: 100%;
   min-width: 0;
-  padding: 7px 8px;
+}
+.select-picker-native { display: none; }
+.select-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 7px 10px;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--text);
   font: inherit;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
-.priority-picker-button:hover { border-color: var(--border-strong); }
-.priority-picker-button:focus-visible {
+.select-picker-trigger:hover { border-color: var(--border-strong); }
+.select-picker-trigger:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
-.priority-picker-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.priority-picker-value-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.priority-picker-caret { margin-left: auto; font-size: 10px; color: var(--text-muted); }
-/* В выборе приоритета штамп крупнее, чем на карточке: вокруг него
-   нет тесной строки, а читать его должно быть так же легко. */
-.priority-picker .card-stamp--static,
-.priority-picker-menu .card-stamp--static {
-  font-size: 10px;
-  padding: 1px 6px;
+.select-picker.is-open .select-picker-trigger {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
-.priority-picker-menu {
-  position: fixed;
-  /* Меню живёт в <body>: z-index должен быть выше оверлея модалки (50),
-     подтверждения (90) и контекстного меню карточки (200). */
-  z-index: 250;
-  min-width: 160px;
-  max-width: calc(100vw - 16px);
-  max-height: 260px;
-  overflow-y: auto;
-  padding: 4px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-modal);
+.select-picker.is-disabled .select-picker-trigger {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
-.priority-picker-menu[hidden] { display: none; }
-.priority-picker-option {
-  display: flex;
+.select-picker-value { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.select-picker-value-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-picker-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  justify-content: center;
+  color: var(--text-muted);
 }
-.priority-picker-option:hover,
-.priority-picker-option.is-active { background: var(--accent-glow); }
-.priority-picker-option[aria-selected="true"] { font-weight: 600; }
+.select-picker-chevron .icon { width: 14px; height: 14px; }
+
 /* В модалке поля крупнее — кнопка повторяет их размеры */
-.modal .priority-picker-button { font-size: 13.5px; padding: 8px 10px; }
+.modal .select-picker-trigger { font-size: 13.5px; }
 /* В контекстном меню поле компактное, как соседние селекты */
-.context-menu-field .priority-picker { flex: 1; min-width: 0; }
-.context-menu-field .priority-picker-button {
+.context-menu-field .select-picker { flex: 1; min-width: 0; }
+.context-menu-field .select-picker-trigger {
+  height: 30px;
   padding: 5px 8px;
   border-color: var(--border-soft);
   font-size: 12.5px;
 }
+
+.select-picker-popup {
+  position: fixed;
+  /* Меню живёт в <body>: z-index должен быть выше оверлея модалки (50),
+     подтверждения (90) и контекстного меню карточки (200). */
+  z-index: 250;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+}
+.select-picker-popup[hidden] { display: none; }
+.select-picker-search {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 7px 9px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.select-picker-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+.select-picker-menu {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.select-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.select-picker-option:hover,
+.select-picker-option.is-active,
+.select-picker-option:focus-visible { background: var(--accent-glow); }
+.select-picker-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.select-picker-option[aria-selected="true"] {
+  background: var(--surface-sunken);
+  font-weight: 600;
+}
+.select-picker-option[aria-selected="true"].is-active { background: var(--accent-glow); }
+.select-picker-option[disabled] { opacity: 0.5; cursor: not-allowed; }
+.select-picker-option-label { min-width: 0; overflow-wrap: anywhere; }
+.select-picker-check { display: inline-flex; flex: 0 0 auto; margin-left: auto; color: var(--accent); }
+.select-picker-check .icon { width: 14px; height: 14px; }
+.select-picker-empty { padding: 8px 9px; color: var(--text-faint); font-size: 12.5px; }
+/* В выпадающем списке штамп приоритета читается так же, как в поле */
+.select-picker-menu .card-stamp--static { font-size: 10px; padding: 1px 6px; }
 
 /* Строка срока: только срок, слева (приоритет переехал к заголовку) */
 .card-due-row { justify-content: flex-start; }
@@ -1218,7 +1296,7 @@ body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .dependency-composer select,
+  .dependency-picker,
   .dependency-composer button {
     width: 100%;
     min-width: 0;
@@ -1381,6 +1459,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   font-size: 12px;
   color: var(--text-muted);
 }
+.tm-field-label { cursor: pointer; }
 .tm-desc-field { margin-bottom: 4px; }
 /* Лейбл «Описание» визуально принадлежит своему textarea, а не тегам выше: 
    увеличиваем его отступ от предыдущего блока через внутренний gap поля */
@@ -1452,7 +1531,78 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   gap: 8px;
   margin-bottom: 10px;
 }
-.dependency-composer select { flex: 1; min-width: 0; }
+.dependency-picker { flex: 1; min-width: 0; }
+.dependency-trigger {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.dependency-trigger:hover { border-color: var(--border-strong); }
+.dependency-trigger:disabled { color: var(--text-faint); cursor: default; }
+.dependency-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dependency-chevron { flex: 0 0 auto; display: flex; color: var(--text-faint); }
+.dependency-chevron .icon { width: 14px; height: 14px; }
+.dependency-popover {
+  position: fixed;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-panel);
+  max-height: 300px;
+}
+.dependency-search {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.dependency-search:focus { outline: none; border-color: var(--accent); }
+.dependency-options { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
+.dependency-option {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.dependency-option:hover,
+.dependency-option.is-active { background: var(--accent-glow); color: var(--accent); }
+.dependency-option:disabled { opacity: 0.55; cursor: default; background: transparent; color: var(--text-faint); }
+.dependency-option-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dependency-option-meta { font-size: 11px; color: var(--text-faint); }
+.dependency-option.is-active .dependency-option-meta { color: var(--accent); }
+.dependency-empty { padding: 8px; color: var(--text-faint); font-size: 12px; }
 .dependency-list, .dependency-group {
   display: flex;
   flex-direction: column;
@@ -1959,6 +2109,64 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   border: var(--border-width) solid var(--border-soft);
 }
 .user-row .avatar { flex: 0 0 auto; }
+/* Роль — компактный контрол в строке пользователя, а не поле на всю ширину.
+   Иначе и сам select, и его нативный список выглядят непомерно большими. */
+.modal .user-role-select {
+  flex: 0 1 160px;
+  width: auto;
+  min-width: 128px;
+  max-width: 180px;
+  min-height: 36px;
+  padding: 6px 32px 6px 10px;
+  font-size: 12.5px;
+  background-color: var(--surface);
+}
+.modal .user-role-select option { background: var(--surface-raised); color: var(--text); }
+.user-row .select-picker {
+  flex: 0 1 160px;
+  min-width: 128px;
+  max-width: 180px;
+}
+.user-row .select-picker-trigger {
+  min-height: 36px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+/* Недоступные действия в строке пользователя должны читаться сразу:
+   приглушённый фон и пунктирная рамка, а не только курсор. */
+.user-row button:disabled,
+.user-row button:disabled:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  border-style: dashed;
+  color: var(--text-faint);
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.user-row .select-picker.is-disabled .select-picker-trigger,
+.user-row .select-picker-trigger:disabled {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  border-style: dashed;
+  color: var(--text-faint);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+/* Те же неактивные второстепенные кнопки в остальных панелях:
+   приглушённый фон, пунктирная рамка, пониженная заметность. */
+.btn-secondary:disabled,
+.btn-secondary:disabled:hover,
+.icon-btn:disabled,
+.icon-btn:disabled:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  border-style: dashed;
+  color: var(--text-faint);
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
 .user-row-main { display: flex; flex-direction: column; flex: 1 1 150px; min-width: 0; }
 .user-row-name { font-size: 13.5px; font-weight: 700; }
 .user-row-email { font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; }
@@ -4457,6 +4665,20 @@ html[data-theme="poster"] .btn-delete:disabled {
   border-color: var(--border-soft);
   color: var(--text-faint);
 }
+html[data-theme="poster"] .user-row button:disabled,
+html[data-theme="poster"] .user-row button:disabled:hover,
+html[data-theme="poster"] .user-row .select-picker.is-disabled .select-picker-trigger,
+html[data-theme="poster"] .user-row .select-picker-trigger:disabled,
+html[data-theme="poster"] .btn-secondary:disabled,
+html[data-theme="poster"] .btn-secondary:disabled:hover,
+html[data-theme="poster"] .icon-btn:disabled,
+html[data-theme="poster"] .icon-btn:disabled:hover {
+  background: var(--surface-sunken);
+  border-color: var(--border-soft);
+  border-style: dashed;
+  color: var(--text-faint);
+  box-shadow: none;
+}
 html[data-theme="poster"] .cal-filter { border-color: var(--poster-ink); }
 html[data-theme="poster"] .cal-filter.active {
   background: var(--accent);
@@ -4639,6 +4861,7 @@ html[data-theme="poster"] .cal-filter.active {
     align-items: start;
     gap: 8px;
   }
+  .mobile-setting-grid > .theme-field::before { content: none; }
   .mobile-setting-field {
     display: flex;
     flex-direction: column;
@@ -4842,6 +5065,13 @@ select:not([multiple]) {
     min-height: 44px;
     font-size: 16px;
   }
+  .modal .user-role-select { font-size: 16px; }
+  .modal .select-picker-trigger,
+  .task-filter-field .select-picker-trigger {
+    height: auto;
+    min-height: 44px;
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 560px) {
@@ -4976,6 +5206,9 @@ select:not([multiple]) {
 
 @media (max-width: 560px) {
   .user-row { gap: 8px; }
+  .modal .user-role-select { flex: 1 1 100%; max-width: none; min-height: 40px; }
+  .user-row .select-picker { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .user-row .select-picker-trigger { min-height: 40px; }
   .user-role-select,
   .user-row .btn-secondary { min-height: 40px; }
 }

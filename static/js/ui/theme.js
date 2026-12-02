@@ -14,6 +14,7 @@
 
 import { byId } from "../core/dom.js";
 import { LS_KEYS } from "../core/config.js";
+import { focusSelect } from "./select-picker.js";
 
 // Первая тема в списке — тема по умолчанию: её токены лежат в :root,
 // поэтому при неизвестном значении атрибута страница выглядит как обычно.
@@ -63,4 +64,6 @@ export function bindTheme() {
   select.disabled = false;
   select.value = currentTheme();
   select.addEventListener("change", e => applyTheme(e.target.value));
+  // Подпись больше не <label>: клик по полю темы переводит фокус на кнопку.
+  select.closest(".theme-field")?.addEventListener("click", () => focusSelect(select));
 }

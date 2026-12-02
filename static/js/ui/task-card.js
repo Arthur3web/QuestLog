@@ -150,7 +150,8 @@ function openContextMenu(taskId, x, y) {
   const menu = byId("task-context-menu");
 
   // Поля заполняются текущими значениями задачи
-  byId("cm-priority").value = task.priority;
+  const prioritySel = byId("cm-priority");
+  prioritySel.value = task.priority;
 
   const assigneeSel = byId("cm-assignee");
   assigneeSel.innerHTML =

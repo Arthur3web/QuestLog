@@ -44,10 +44,27 @@ import { bindCommandPalette } from "./command-palette.js";
 import { bindBackups } from "./backups.js";
 import { bindTaskFilters, persistTaskFilterSelection } from "./filters.js";
 import { initPriorityPickers } from "./priority-picker.js";
+import { initSelectPickers } from "./select-picker.js";
 import { bindMobileShell } from "./mobile-shell.js";
 
 async function boot() {
   renderIcons();
+  // Все выпадающие списки задачи — один компонент: одинаковые
+  // кнопка, значок, меню, клавиатура и тема.
+  initSelectPickers([
+    // Статусы: показываем текущее число колонок целиком, новые — в прокрутке.
+    { id: "tm-column", limitToInitialOptions: true },
+    // Исполнителей может быть много — ищем по имени прямо в меню.
+    { id: "tm-assignee", searchable: true },
+    "tm-recurrence", "tm-template-select",
+    // Тема — компактный селект: меню по ширине селектора, без запаса 180px.
+    { id: "theme-select", minWidth: 0 },
+    // Фильтры, массовый перенос и роли — тот же компонент.
+    { id: "task-filter-assignee", searchable: true },
+    "task-filter-due", "saved-view-select",
+    "bm-tag", "bm-board", "bm-column",
+    "user-new-role",
+  ]);
   // Выбор приоритета рисуем штампом, как на карточках.
   initPriorityPickers();
   // Тему применяет ещё inline-скрипт в index.html (чтобы не мигало), но

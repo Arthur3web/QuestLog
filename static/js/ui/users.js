@@ -13,6 +13,7 @@ import { confirmDialog, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { currentUser } from "../domain/store.js";
 import { loadState } from "../domain/state-loader.js";
+import { destroySelect, enhanceSelect } from "./select-picker.js";
 
 const ROLES = [
   ["member", "Участник"],
@@ -94,10 +95,10 @@ function accountBlock(user) {
     <div class="user-row">
       ${identity(user, isSelf ? " — это вы" : "")}
       <span class="user-state${user.is_active ? "" : " off"}">${user.is_active ? "Активен" : "Отключён"}</span>
-      <select class="user-role-select" aria-label="Роль ${escapeHtml(user.name)}" ${isSelf ? "disabled" : ""}>
+      <select id="user-role-${user.id}" class="user-role-select" aria-label="Роль ${escapeHtml(user.name)}" ${isSelf ? "disabled" : ""}>
         ${roleOptions(user.role)}
       </select>
-      <button class="btn-secondary user-toggle" type="button" ${isSelf ? "disabled" : ""}>${user.is_active ? "Отключить" : "Включить"}</button>
+      ${isSelf ? "" : `<button class="btn-secondary user-toggle" type="button">${user.is_active ? "Отключить" : "Включить"}</button>`}
       ${canResetPassword ? '<button class="btn-secondary user-reset" type="button">Пароль</button>' : ""}
       ${isSelf ? "" : `<button class="btn-delete user-delete" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(user.name)}">Удалить</button>`}
     </div>
@@ -110,12 +111,17 @@ function accountBlock(user) {
     </form>` : ""}
   `;
 
-  block.querySelector(".user-role-select").addEventListener("change", event => {
+  const roleSelect = block.querySelector(".user-role-select");
+  enhanceSelect(roleSelect);
+  roleSelect.addEventListener("change", event => {
     saveUser(user, { role: event.target.value });
   });
-  block.querySelector(".user-toggle").addEventListener("click", () => {
-    saveUser(user, { is_active: !user.is_active });
-  });
+  const toggleButton = block.querySelector(".user-toggle");
+  if (toggleButton) {
+    toggleButton.addEventListener("click", () => {
+      saveUser(user, { is_active: !user.is_active });
+    });
+  }
   const deleteButton = block.querySelector(".user-delete");
   if (deleteButton) {
     deleteButton.addEventListener("click", async () => {
@@ -185,6 +191,7 @@ async function refreshPendingUsers() {
 
 function renderList(users) {
   const list = byId("users-list");
+  list.querySelectorAll(".user-role-select").forEach(destroySelect);
   list.innerHTML = "";
   const pending = users.filter(user => user.is_pending);
   const approved = users.filter(user => !user.is_pending);
@@ -230,6 +237,8 @@ async function createUser(event) {
       role: byId("user-new-role").value,
     });
     form.reset();
+    const roleSel = byId("user-new-role");
+    roleSel.value = roleSel.value;
     await refresh();
     await loadState();
     showToast("Пользователь создан");

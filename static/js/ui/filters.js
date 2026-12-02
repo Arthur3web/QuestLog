@@ -13,6 +13,7 @@ import {
   taskFilters,
 } from "../domain/store.js";
 import { onStateLoaded } from "../domain/state-loader.js";
+import { focusSelect } from "./select-picker.js";
 
 const EMPTY_FILTERS = { assigneeId: "", priority: "", tag: "", due: "" };
 const PRIORITIES = new Set(["high", "medium", "normal", "low"]);
@@ -173,10 +174,13 @@ function populateSavedViews() {
 }
 
 function syncControls() {
-  byId("task-filter-assignee").value = taskFilters.assigneeId;
-  byId("task-filter-priority").value = taskFilters.priority;
+  const assignee = byId("task-filter-assignee");
+  const priority = byId("task-filter-priority");
+  const due = byId("task-filter-due");
+  assignee.value = taskFilters.assigneeId;
+  priority.value = taskFilters.priority;
+  due.value = taskFilters.due;
   byId("task-filter-tag").value = taskFilters.tag;
-  byId("task-filter-due").value = taskFilters.due;
   const toggle = byId("task-filters-toggle");
   const active = hasActiveTaskFilters();
   toggle.classList.toggle("toggle-active", active);
@@ -298,7 +302,7 @@ function setPanelOpen(open) {
       overlay.classList.remove("hidden");
       requestAnimationFrame(() => overlay.classList.add("open"));
       requestAnimationFrame(() => {
-        if (!panel.hidden) byId("saved-view-select").focus();
+        if (!panel.hidden) focusSelect(byId("saved-view-select"));
       });
     }
   } else {
@@ -392,7 +396,8 @@ export function bindTaskFilters(render) {
       !byId("task-filters-panel").hidden &&
       !mobileFilterPanel.matches &&
       !event.target.closest("#task-filters-panel") &&
-      !event.target.closest("#task-filters-toggle")
+      !event.target.closest("#task-filters-toggle") &&
+      !event.target.closest(".select-picker-popup")
     ) setPanelOpen(false);
   });
   document.addEventListener("keydown", event => {
@@ -402,6 +407,12 @@ export function bindTaskFilters(render) {
       event.preventDefault();
       event.stopPropagation();
       setPanelOpen(false);
+      return;
+    }
+    // Когда открыто меню select-picker, Tab обрабатывается самим picker'ом:
+    // его popup живёт в <body> и не внутри панели фильтров, поэтому фокусную
+    // трапу панели не применяем — иначе Tab из поиска перехватывается здесь.
+    if (event.target instanceof Element && event.target.closest(".select-picker-popup")) {
       return;
     }
     if (!mobileFilterPanel.matches || event.key !== "Tab") return;

@@ -147,6 +147,10 @@ export function bindModalEscape() {
     if (e.key === "Escape" && modalStack.length) closeTopModal();
     if (e.key !== "Tab" || !modalStack.length) return;
     const top = modalStack[modalStack.length - 1];
+    // Открытое меню select-picker поверх модалки: Tab закрывает меню
+    // самим picker'ом, а не возвращается к трапу модалки (popup в <body>,
+    // поэтому фокус внутри него не «внутри» модалки по containment).
+    if (e.target instanceof Element && e.target.closest(".select-picker-popup")) return;
     const focusable = focusableElements(top);
     if (!focusable.length) {
       e.preventDefault();

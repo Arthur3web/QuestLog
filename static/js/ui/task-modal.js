@@ -28,6 +28,7 @@ import { bindFileLightbox, openFileLightbox, previewKind } from "../core/file-pr
 import { downloadFile } from "../core/download.js";
 import { showToast } from "../core/toast.js";
 import { loadState } from "../domain/state-loader.js";
+import { focusSelect } from "./select-picker.js";
 
 // Режим «создание задачи»: задача ещё НЕ записана в БД и будет создана
 // одним POST-запросом по кнопке «Создать». В этом режиме скрыты секции
@@ -38,6 +39,12 @@ let creatingNew = false;
 let createDefaults = null;
 let createSubtasks = [];
 let taskTemplates = [];
+
+// Состояние поискового выбора задачи-блокера.
+let dependencyCandidates = [];
+let dependencySelectedId = null;
+let dependencyActiveOption = null;
+let dependencyPickerBound = false;
 
 // ------------------------------------------------------------
 // Модалка задачи
@@ -110,6 +117,7 @@ export async function openTaskModal(taskId, { selectTitle = false } = {}) {
 
   setTaskModalCloseGuard();
   const ov = openOverlay("task-modal", async () => {
+    closeDependencyPicker();
     clearTimerTicker();
     clearOpenTask();
   });
@@ -211,6 +219,7 @@ export async function openNewTaskModal({ dueDate = "" } = {}) {
   // Открытие/закрытие ничего не пишет и не удаляет.
   setTaskModalCloseGuard();
   openOverlay("task-modal", () => {
+    closeDependencyPicker();
     clearTimerTicker();
     clearOpenTask();
     createDefaults = null;
@@ -493,30 +502,270 @@ function renderSubtasks(subtasks) {
   });
 }
 
+function enabledDependencyOptions() {
+  const list = byId("tm-dependency-options");
+  return list ? [...list.querySelectorAll(".dependency-option:not(:disabled)")] : [];
+}
+
+function closeDependencyPicker({ focusTrigger = false } = {}) {
+  const trigger = byId("tm-dependency-trigger");
+  const popover = byId("tm-dependency-popover");
+  if (!trigger || !popover) return;
+  popover.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  byId("tm-dependency-search")?.setAttribute("aria-expanded", "false");
+  byId("tm-dependency-search")?.removeAttribute("aria-activedescendant");
+  dependencyActiveOption = null;
+  if (focusTrigger && !trigger.disabled) trigger.focus();
+}
+
+function clearDependencySelection() {
+  dependencySelectedId = null;
+  const label = byId("tm-dependency-label");
+  const add = byId("tm-dependency-add");
+  if (label) label.textContent = "Выберите задачу…";
+  if (add) add.disabled = true;
+}
+
+function renderDependencyOptions(query = "") {
+  const list = byId("tm-dependency-options");
+  if (!list) return;
+  const needle = query.trim().toLocaleLowerCase("ru");
+  const visible = dependencyCandidates.filter(candidate =>
+    !needle || `${candidate.title} ${candidate.column_name}`
+      .toLocaleLowerCase("ru").includes(needle)
+  );
+
+  dependencyActiveOption = null;
+  byId("tm-dependency-search")?.removeAttribute("aria-activedescendant");
+  if (!visible.length) {
+    const empty = document.createElement("div");
+    empty.className = "dependency-empty";
+    empty.textContent = dependencyCandidates.length
+      ? "Ничего не найдено"
+      : "На доске нет других задач";
+    list.replaceChildren(empty);
+    return;
+  }
+
+  list.replaceChildren(...visible.map(candidate => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.id = `tm-dependency-option-${candidate.id}`;
+    option.className = "dependency-option";
+    option.dataset.id = String(candidate.id);
+    option.tabIndex = -1;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.disabled = candidate.linked;
+    const meta = candidate.linked
+      ? `${candidate.column_name} · уже связана`
+      : candidate.column_name;
+    option.innerHTML = `<span class="dependency-option-title">${escapeHtml(candidate.title)}</span>`
+      + `<span class="dependency-option-meta">${escapeHtml(meta)}</span>`;
+    return option;
+  }));
+}
+
+function setDependencyActive(option) {
+  enabledDependencyOptions().forEach(item => {
+    const active = item === option;
+    item.classList.toggle("is-active", active);
+    item.setAttribute("aria-selected", String(active));
+  });
+  dependencyActiveOption = option;
+  byId("tm-dependency-search")?.setAttribute("aria-activedescendant", option.id);
+  option.scrollIntoView({ block: "nearest" });
+}
+
+function moveDependencyActive(delta) {
+  const options = enabledDependencyOptions();
+  if (!options.length) return;
+  const index = options.indexOf(dependencyActiveOption);
+  setDependencyActive(index < 0
+    ? options[delta > 0 ? 0 : options.length - 1]
+    : options[(index + delta + options.length) % options.length]
+  );
+}
+
+function selectDependency(candidate) {
+  dependencySelectedId = candidate.id;
+  byId("tm-dependency-label").textContent =
+    `${candidate.title} — ${candidate.column_name}`;
+  byId("tm-dependency-add").disabled = false;
+  closeDependencyPicker({ focusTrigger: true });
+}
+
+function positionDependencyPopover() {
+  const trigger = byId("tm-dependency-trigger");
+  const popover = byId("tm-dependency-popover");
+  if (!trigger || !popover || popover.hidden) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const margin = 8;
+  const gap = 4;
+  const width = Math.min(
+    Math.max(rect.width, 260),
+    window.innerWidth - margin * 2
+  );
+  const below = window.innerHeight - rect.bottom - margin;
+  const above = rect.top - margin;
+  const openAbove = below < 200 && above > below;
+  const available = Math.max(0, (openAbove ? above : below) - gap);
+
+  Object.assign(popover.style, {
+    width: `${width}px`,
+    left: `${Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))}px`,
+    maxHeight: `${Math.min(300, available)}px`,
+    top: openAbove ? "auto" : `${rect.bottom + gap}px`,
+    bottom: openAbove ? `${window.innerHeight - rect.top + gap}px` : "auto",
+  });
+}
+
+function openDependencyPicker() {
+  const trigger = byId("tm-dependency-trigger");
+  const popover = byId("tm-dependency-popover");
+  const search = byId("tm-dependency-search");
+  if (!trigger || trigger.disabled || !popover || !search) return;
+
+  search.value = "";
+  renderDependencyOptions();
+  popover.hidden = false;
+  trigger.setAttribute("aria-expanded", "true");
+  search.setAttribute("aria-expanded", "true");
+  // Сначала фокус: браузер может прокрутить модалку к полю, и позицию
+  // нужно считать уже после этого сдвига.
+  search.focus();
+  positionDependencyPopover();
+}
+
+function filterDependencyOptions(event) {
+  clearDependencySelection();
+  renderDependencyOptions(event.target.value);
+}
+
+function bindDependencyPicker() {
+  if (dependencyPickerBound) return;
+  const trigger = byId("tm-dependency-trigger");
+  const popover = byId("tm-dependency-popover");
+  const search = byId("tm-dependency-search");
+  const list = byId("tm-dependency-options");
+  if (!trigger || !popover || !search || !list) return;
+  dependencyPickerBound = true;
+
+  const selectOption = option => {
+    const candidate = dependencyCandidates.find(
+      item => String(item.id) === option.dataset.id
+    );
+    if (candidate && !candidate.linked) selectDependency(candidate);
+  };
+
+  trigger.addEventListener("click", () => {
+    if (popover.hidden) openDependencyPicker();
+    else closeDependencyPicker({ focusTrigger: true });
+  });
+  trigger.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !popover.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDependencyPicker();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openDependencyPicker();
+    }
+  });
+
+  list.addEventListener("click", event => {
+    const option = event.target.closest(".dependency-option");
+    if (option) selectOption(option);
+  });
+  list.addEventListener("mouseover", event => {
+    const option = event.target.closest(".dependency-option");
+    if (option && !option.disabled) setDependencyActive(option);
+  });
+
+  search.addEventListener("input", filterDependencyOptions);
+  search.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveDependencyActive(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      const options = enabledDependencyOptions();
+      if (options.length) {
+        setDependencyActive(options[event.key === "Home" ? 0 : options.length - 1]);
+      }
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const options = enabledDependencyOptions();
+      const active = options.includes(dependencyActiveOption)
+        ? dependencyActiveOption
+        : options[0];
+      if (active) selectOption(active);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDependencyPicker({ focusTrigger: true });
+    }
+  });
+
+  popover.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDependencyPicker({ focusTrigger: true });
+    }
+  });
+
+  document.addEventListener("pointerdown", event => {
+    if (popover.hidden) return;
+    if (popover.contains(event.target) || trigger.contains(event.target)) return;
+    closeDependencyPicker();
+  });
+  document.addEventListener("focusin", event => {
+    if (popover.hidden) return;
+    if (popover.contains(event.target) || trigger.contains(event.target)) return;
+    closeDependencyPicker();
+  });
+  window.addEventListener("scroll", event => {
+    if (!popover.hidden && !popover.contains(event.target)) {
+      positionDependencyPopover();
+    }
+  }, true);
+  window.addEventListener("resize", () => {
+    if (!popover.hidden) positionDependencyPopover();
+  });
+}
+
 function renderDependencies(task) {
-  const picker = byId("tm-dependency-select");
   const list = byId("tm-dependencies");
   const dependencies = task.dependencies || { blocked_by: [], blocks: [] };
   const linkedIds = new Set(dependencies.blocked_by.map(item => item.id));
   const candidates = state.columns.flatMap(column =>
     column.tasks
       .filter(candidate => candidate.id !== task.id && candidate.board_id === task.board_id)
-      .map(candidate => ({ ...candidate, column_name: column.name }))
+      .map(candidate => ({
+        ...candidate,
+        column_name: column.name,
+        linked: linkedIds.has(candidate.id),
+      }))
   );
 
-  picker.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = candidates.length ? "Выберите задачу…" : "На доске нет других задач";
-  picker.appendChild(placeholder);
-  candidates.forEach(candidate => {
-    const option = document.createElement("option");
-    option.value = candidate.id;
-    option.textContent = `${candidate.title} — ${candidate.column_name}`;
-    option.disabled = linkedIds.has(candidate.id);
-    picker.appendChild(option);
-  });
-  byId("tm-dependency-add").disabled = candidates.length === 0;
+  dependencyCandidates = candidates;
+  clearDependencySelection();
+  closeDependencyPicker();
+  renderDependencyOptions();
+
+  const trigger = byId("tm-dependency-trigger");
+  const available = candidates.some(candidate => !candidate.linked);
+  trigger.disabled = !available;
+  trigger.setAttribute("aria-expanded", "false");
+  byId("tm-dependency-label").textContent = available
+    ? "Выберите задачу…"
+    : candidates.length
+      ? "Все задачи уже связаны"
+      : "На доске нет других задач";
+  byId("tm-dependency-add").disabled = true;
 
   list.replaceChildren();
   const groups = [
@@ -575,7 +824,7 @@ function renderDependencies(task) {
 
 async function addDependencyFromModal() {
   if (!openTaskId) return;
-  const blockerTaskId = Number(byId("tm-dependency-select").value);
+  const blockerTaskId = dependencySelectedId;
   if (!Number.isInteger(blockerTaskId) || blockerTaskId <= 0) return;
   try {
     await API.post(`/api/tasks/${openTaskId}/dependencies`, {
@@ -1094,7 +1343,18 @@ export async function deleteOpenTask() {
 // ------------------------------------------------------------
 // Привязка событий формы задачи (один раз на старте)
 // ------------------------------------------------------------
+function bindTaskFieldLabels() {
+  byId("task-modal").addEventListener("click", event => {
+    const label = event.target.closest(".tm-field-label");
+    if (!label) return;
+    label.closest(".tm-field")?.querySelector(
+      ".select-picker-trigger:not(:disabled), input:not([type=hidden]):not(:disabled), textarea:not(:disabled)"
+    )?.focus();
+  });
+}
+
 export function bindTaskModal() {
+  bindTaskFieldLabels();
   // Отслеживание изменений полей — включает кнопку «Сохранить»
   byId("tm-title").addEventListener("input", e => {
     // Валидная подпись снимает красную рамку и подсказку валидации
@@ -1128,10 +1388,11 @@ export function bindTaskModal() {
     const open = section.hidden;
     section.hidden = !open;
     byId("tm-template-toggle").setAttribute("aria-expanded", String(open));
-    if (open) byId("tm-template-select").focus();
+    if (open) focusSelect(byId("tm-template-select"));
   });
   byId("tm-template-apply").addEventListener("click", applyTaskTemplate);
   byId("tm-template-delete").addEventListener("click", deleteSelectedTaskTemplate);
+  bindDependencyPicker();
   byId("tm-dependency-add").addEventListener("click", addDependencyFromModal);
 
   // Подзадачи

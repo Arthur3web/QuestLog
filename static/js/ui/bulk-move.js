@@ -48,6 +48,7 @@ function populateTagSelect() {
     opt.selected = true;
     opt.disabled = true;
     sel.appendChild(opt);
+    sel.value = "";
     return;
   }
   TAG_PRESETS.forEach((tag) => {
