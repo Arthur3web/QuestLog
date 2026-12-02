@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enhanceSelect, syncSelect } from "../../static/js/ui/select-picker.js";
+import { enhanceSelect, syncSelect, computePickerPosition } from "../../static/js/ui/select-picker.js";
 
 const controllers = [];
 
@@ -11,7 +11,7 @@ function makeSelect(values = ["", "low", "medium", "high"]) {
   values.forEach((v) => {
     const opt = document.createElement("option");
     opt.value = v;
-    opt.textContent = `label-${v || "empty"}`;
+    opt.textContent = v === "" ? "empty" : v;
     select.appendChild(opt);
   });
   select.value = "";
@@ -175,6 +175,83 @@ test("destroy removes controller and restores select", () => {
   const c2 = enhanceSelect(select, {});
   assert.ok(c2, "re-enhance works");
   controllers.push(c2);
+  cleanup();
+});
+
+test("computePickerPosition flips above when space below is tight", () => {
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 500, rectBottom: 520, rectWidth: 100,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20, 20, 20], chromeHeight: 10,
+    visibleOptionLimit: 0, minWidth: 180,
+  });
+  assert.equal(r.openAbove, true);
+  assert.ok(r.maxHeight > 0);
+  assert.ok(r.width >= 180);
+});
+
+test("type-ahead single char jumps to matching option", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  triggerOf(select).click();
+  const p = popup();
+  const opts = [...p.querySelectorAll('[data-testid="select-picker-option"]')];
+  opts[0].focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+  const mediumOpt = opts.find((o) => o.dataset.value === "medium");
+  assert.equal(document.activeElement, mediumOpt, "focus moves to medium");
+  cleanup();
+});
+
+test("type-ahead accumulates chars within timeout", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  triggerOf(select).click();
+  const p = popup();
+  const opts = [...p.querySelectorAll('[data-testid="select-picker-option"]')];
+  opts[0].focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true, cancelable: true }));
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true, cancelable: true }));
+  const lowOpt = opts.find((o) => o.dataset.value === "low");
+  assert.equal(document.activeElement, lowOpt, "focus moves to low after 'lo'");
+  cleanup();
+});
+
+test("type-ahead resets on close and reopen", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  triggerOf(select).click();
+  const p = popup();
+  const opts = [...p.querySelectorAll('[data-testid="select-picker-option"]')];
+  opts[0].focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  triggerOf(select).click();
+  const p2 = popup();
+  const opts2 = [...p2.querySelectorAll('[data-testid="select-picker-option"]')];
+  opts2[0].focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+  const mediumOpt = opts2.find((o) => o.dataset.value === "medium");
+  assert.equal(document.activeElement, mediumOpt, "buffer reset, 'm' jumps to medium");
+  cleanup();
+});
+
+test("type-ahead does not interfere with search mode", () => {
+  const select = makeSelect();
+  enhance(select, { searchable: true });
+  triggerOf(select).click();
+  const p = popup();
+  const search = p.querySelector(".select-picker-search");
+  assert.ok(search, "search input exists");
+  search.focus();
+  assert.equal(document.activeElement, search, "search holds focus");
+  search.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, search, "type-ahead does not steal focus");
+  search.value = "med";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const opts = p.querySelectorAll('[data-testid="select-picker-option"]');
+  assert.equal(opts.length, 1, "search filtered to one option");
+  assert.equal(opts[0].dataset.value, "medium", "matched option is medium");
   cleanup();
 });
 

@@ -17,6 +17,31 @@ const MENU_MAX_HEIGHT = 420;
 // Если внизу меньше этого места, меню раскрывается вверх, когда сверху просторнее.
 const MENU_FLIP_THRESHOLD = 220;
 
+export function computePickerPosition({
+  rectLeft, rectTop, rectBottom, rectWidth,
+  viewportWidth, viewportHeight,
+  itemHeights = [], chromeHeight = 0,
+  visibleOptionLimit = 0,
+  minWidth = 180,
+  menuMargin = MENU_MARGIN, menuGap = MENU_GAP,
+  menuMaxHeight = MENU_MAX_HEIGHT, menuFlipThreshold = MENU_FLIP_THRESHOLD,
+}) {
+  const width = Math.min(Math.max(rectWidth, minWidth), viewportWidth - menuMargin * 2);
+  const totalItemHeight = itemHeights.reduce((sum, h) => sum + h, 0);
+  const naturalHeight = chromeHeight + totalItemHeight;
+  const firstItemHeight = itemHeights.length ? itemHeights[0] : 0;
+  const limitedHeight = visibleOptionLimit && itemHeights.length > visibleOptionLimit
+    ? chromeHeight + firstItemHeight * visibleOptionLimit
+    : naturalHeight;
+  const spaceBelow = viewportHeight - rectBottom - menuMargin - menuGap;
+  const spaceAbove = rectTop - menuMargin - menuGap;
+  const openAbove = spaceBelow < Math.min(limitedHeight, menuFlipThreshold) && spaceAbove > spaceBelow;
+  const available = Math.max(96, openAbove ? spaceAbove : spaceBelow);
+  const maxHeight = Math.min(limitedHeight, available, menuMaxHeight);
+  const left = Math.max(menuMargin, Math.min(rectLeft, viewportWidth - width - menuMargin));
+  return { width, maxHeight, left, openAbove };
+}
+
 function fieldLabel(select) {
   const field = select.closest(".tm-field, .task-filter-field, .context-menu-field, .mobile-setting-field, label");
   const label = field?.querySelector(":scope > .tm-field-label, :scope > span, :scope > .cm-label");
@@ -97,13 +122,6 @@ function bindPickerGlobalEvents() {
 // но полезна, если override не сработал или значение менялось без события.
 export function syncSelect(select) {
   pickerControllers.get(select)?.sync();
-}
-
-// Устанавливает значение и синхронизирует подпись кнопки пикера.
-// Используйте вместо прямого `select.value = x`, чтобы не забыть sync.
-export function setSelectValue(select, value) {
-  select.value = value;
-  syncSelect(select);
 }
 
 // Убираем picker вместе с его меню в <body> (динамические списки ролей).
@@ -195,6 +213,12 @@ export function enhanceSelect(select, config = {}) {
   document.body.appendChild(popup);
   renderIcons(trigger);
   let activeSearchOption = null;
+  let typeAheadBuffer = "";
+  let typeAheadTimer = null;
+  function resetTypeAhead() {
+    typeAheadBuffer = "";
+    if (typeAheadTimer) { clearTimeout(typeAheadTimer); typeAheadTimer = null; }
+  }
 
   function sync() {
     const option = selectedOption(select);
@@ -214,6 +238,7 @@ export function enhanceSelect(select, config = {}) {
   function renderMenu() {
     menu.replaceChildren();
     activeSearchOption = null;
+    resetTypeAhead();
     const query = search ? search.value.trim().toLocaleLowerCase("ru") : "";
     const visible = Array.from(select.options).filter(option =>
       !query || optionLabel(option).toLocaleLowerCase("ru").includes(query)
@@ -221,6 +246,8 @@ export function enhanceSelect(select, config = {}) {
     if (!visible.length) {
       const empty = document.createElement("div");
       empty.className = "select-picker-empty";
+      empty.setAttribute("role", "status");
+      empty.setAttribute("aria-live", "polite");
       empty.textContent = select.options.length ? "Ничего не найдено" : "Нет вариантов";
       menu.appendChild(empty);
       return;
@@ -261,40 +288,29 @@ export function enhanceSelect(select, config = {}) {
 
   function position() {
     const rect = trigger.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    // Минимальная ширина по умолчанию (180px) не даёт меню сжиматься
-    // уже триггера, даже когда опции длиннее. Отдельные компактные
-    // селекты (например, выбор темы) могут отключить этот запас через
-    // config.minWidth — тогда меню ровно по ширине селектора.
-    const minWidth = typeof config.minWidth === "number" ? config.minWidth : 180;
-    const width = Math.min(
-      Math.max(rect.width, minWidth),
-      viewportWidth - MENU_MARGIN * 2,
-    );
-    popup.style.width = `${width}px`;
     popup.style.maxHeight = "none";
-
     const items = [...menu.querySelectorAll(".select-picker-option")];
-    const itemHeights = items.reduce((sum, item) => sum + item.offsetHeight, 0);
-    const chromeHeight = popup.offsetHeight - itemHeights;
-    const naturalHeight = popup.offsetHeight;
-    const limitedHeight = visibleOptionLimit && items.length > visibleOptionLimit
-      ? chromeHeight + (items[0]?.offsetHeight || 0) * visibleOptionLimit
-      : naturalHeight;
-    const spaceBelow = viewportHeight - rect.bottom - MENU_MARGIN - MENU_GAP;
-    const spaceAbove = rect.top - MENU_MARGIN - MENU_GAP;
-    const openAbove = spaceBelow < Math.min(limitedHeight, MENU_FLIP_THRESHOLD) && spaceAbove > spaceBelow;
-    const available = Math.max(96, openAbove ? spaceAbove : spaceBelow);
-    popup.style.maxHeight = `${Math.min(limitedHeight, available, MENU_MAX_HEIGHT)}px`;
-
-    const left = Math.max(
-      MENU_MARGIN,
-      Math.min(rect.left, viewportWidth - width - MENU_MARGIN),
-    );
-    popup.style.left = `${left}px`;
-    popup.style.top = openAbove ? "auto" : `${rect.bottom + MENU_GAP}px`;
-    popup.style.bottom = openAbove ? `${viewportHeight - rect.top + MENU_GAP}px` : "auto";
+    const itemHeights = items.map(item => item.offsetHeight);
+    const totalItemHeight = itemHeights.reduce((sum, h) => sum + h, 0);
+    const chromeHeight = popup.offsetHeight - totalItemHeight;
+    const result = computePickerPosition({
+      rectLeft: rect.left,
+      rectTop: rect.top,
+      rectBottom: rect.bottom,
+      rectWidth: rect.width,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      itemHeights,
+      chromeHeight,
+      visibleOptionLimit,
+      minWidth: typeof config.minWidth === "number" ? config.minWidth : 180,
+    });
+    popup.style.width = `${result.width}px`;
+    popup.style.maxHeight = "none";
+    popup.style.maxHeight = `${result.maxHeight}px`;
+    popup.style.left = `${result.left}px`;
+    popup.style.top = result.openAbove ? "auto" : `${rect.bottom + MENU_GAP}px`;
+    popup.style.bottom = result.openAbove ? `${window.innerHeight - rect.top + MENU_GAP}px` : "auto";
   }
 
   function repositionOrClose() {
@@ -337,6 +353,7 @@ export function enhanceSelect(select, config = {}) {
 
   function open() {
     if (!popup.hidden) return;
+    resetTypeAhead();
     // Страховка: подтягиваем подпись кнопки на случай, если сеттер
     // value не был перехвачен или значение менялось без события change.
     sync();
@@ -365,6 +382,7 @@ export function enhanceSelect(select, config = {}) {
       search.removeAttribute("aria-activedescendant");
     }
     activeSearchOption = null;
+    resetTypeAhead();
     if (restoreFocus && trigger.isConnected) trigger.focus();
   }
 
@@ -428,8 +446,23 @@ export function enhanceSelect(select, config = {}) {
     choose(option.dataset.value);
   });
   menu.addEventListener("keydown", event => {
+    // В режиме поиска ввод идёт в поле поиска — type-ahead не перехватываем.
+    if (search && event.target === search) return;
+    // Type-ahead: печать символа переносит фокус на первый пункт,
+    // чья подпись начинается с набранных символов (с накоплением).
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && event.key !== " ") {
+      event.preventDefault();
+      const ch = event.key.toLocaleLowerCase("ru");
+      if (typeAheadTimer) clearTimeout(typeAheadTimer);
+      typeAheadBuffer += ch;
+      typeAheadTimer = setTimeout(resetTypeAhead, 500);
+      const list = enabledOptions(menu);
+      const match = list.find(item => item.textContent.trim().toLocaleLowerCase("ru").startsWith(typeAheadBuffer));
+      if (match) match.focus();
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" &&
-        event.key !== "Home" && event.key !== "End") return;
+        event.key !== "Home" && event.key !== "End" && event.key !== " ") return;
     event.preventDefault();
     const list = enabledOptions(menu);
     if (!list.length) return;
@@ -463,6 +496,7 @@ export function enhanceSelect(select, config = {}) {
   });
 
   function destroy() {
+    resetTypeAhead();
     observer.disconnect();
     popup.remove();
     pickers.delete(controller);
