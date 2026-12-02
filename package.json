@@ -1,0 +1,9 @@
+{
+  "type": "module",
+  "scripts": {
+    "test": "node --test --import ./tests/setup.mjs \"tests/js/**/*.mjs\""
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

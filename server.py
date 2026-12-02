@@ -51,7 +51,7 @@ from backup import (
 # Paths & config
 # ============================================================
 _OLD_APP_DIR = os.path.join(os.path.expanduser("~"), ".taskboard")  # имя папки до переименования проекта в QuestLog
-APP_DIR = os.path.join(os.path.expanduser("~"), ".questlog")
+APP_DIR = os.environ.get("QUESTLOG_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".questlog")
 DB_PATH = os.path.join(APP_DIR, "taskboard.db")
 ATTACH_DIR = os.path.join(APP_DIR, "attachments")
 DOC_DIR = os.path.join(APP_DIR, "documents")
@@ -165,7 +165,7 @@ MAX_PROJECT_DESC_CHARS = 5000
 # но подгружать её целиком при каждом открытии не нужно.
 EVENT_LIMIT = 200
 
-if os.path.isdir(_OLD_APP_DIR) and not os.path.exists(APP_DIR):
+if not os.environ.get("QUESTLOG_DATA_DIR") and os.path.isdir(_OLD_APP_DIR) and not os.path.exists(APP_DIR):
     # Одноразовая миграция данных из старой папки ~/.taskboard в ~/.questlog.
     os.rename(_OLD_APP_DIR, APP_DIR)
 

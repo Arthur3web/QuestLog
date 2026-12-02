@@ -24,6 +24,8 @@ export function initPriorityPickers() {
     enhanceSelect(select, {
       renderValue: option => stampHtml(option?.value),
       renderOption: option => stampHtml(option.value),
+      // Штамп уже показывает выбранный вариант, поэтому галочка не нужна.
+      showCheck: false,
     });
   });
 }

@@ -31,3 +31,13 @@ jobs:
 
       - name: Синтаксис JS
         run: python check_js.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Установить зависимости фронтенда
+        run: npm install
+
+      - name: Юнит-тесты селект-пикера (jsdom)
+        run: npm test

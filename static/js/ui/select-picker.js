@@ -110,7 +110,7 @@ export function focusSelect(select) {
   pickerControllers.get(select)?.trigger.focus();
 }
 
-// options — массив id или объектов { id, renderValue, renderOption, searchable }.
+// options — массив id или объектов { id, renderValue, renderOption, searchable, showCheck }.
 export function initSelectPickers(options) {
   options.forEach(config => {
     const select = typeof config === "string" ? byId(config) : byId(config.id);
@@ -139,6 +139,9 @@ export function enhanceSelect(select, config = {}) {
   trigger.className = "select-picker-trigger";
   trigger.setAttribute("aria-haspopup", "listbox");
   trigger.setAttribute("aria-expanded", "false");
+  // Стабильные хуки для браузерных тестов: не зависят от текста и разметки.
+  trigger.dataset.testid = "select-picker-trigger";
+  trigger.dataset.selectId = select.id || "";
 
   const valueEl = document.createElement("span");
   valueEl.className = "select-picker-value";
@@ -162,6 +165,8 @@ export function enhanceSelect(select, config = {}) {
   const popup = document.createElement("div");
   popup.className = "select-picker-popup";
   popup.hidden = true;
+  popup.dataset.testid = "select-picker-popup";
+  popup.dataset.selectId = select.id || "";
   const search = searchable ? document.createElement("input") : null;
   if (search) {
     search.type = "search";
@@ -219,6 +224,7 @@ export function enhanceSelect(select, config = {}) {
       item.type = "button";
       item.className = "select-picker-option";
       item.dataset.value = option.value;
+      item.dataset.testid = "select-picker-option";
       if (search) {
         item.id = `${menu.id}-option-${index}`;
         item.tabIndex = -1;
@@ -235,7 +241,7 @@ export function enhanceSelect(select, config = {}) {
         text.textContent = optionLabel(option);
         item.appendChild(text);
       }
-      if (option.selected) {
+      if (option.selected && config.showCheck !== false) {
         const check = document.createElement("span");
         check.className = "select-picker-check";
         check.dataset.icon = "check";
@@ -355,7 +361,7 @@ export function enhanceSelect(select, config = {}) {
   function choose(value) {
     if (select.value !== value) {
       select.value = value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
     }
     close();
   }
