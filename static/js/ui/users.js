@@ -13,7 +13,7 @@ import { confirmDialog, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { currentUser } from "../domain/store.js";
 import { loadState } from "../domain/state-loader.js";
-import { destroySelect, enhanceSelect } from "./select-picker.js";
+import { destroySelect, enhanceSelect, syncSelect } from "./select-picker.js";
 
 const ROLES = [
   ["member", "Участник"],
@@ -237,8 +237,8 @@ async function createUser(event) {
       role: byId("user-new-role").value,
     });
     form.reset();
-    const roleSel = byId("user-new-role");
-    roleSel.value = roleSel.value;
+    // form.reset() вернул select к первому пункту без сеттера value.
+    syncSelect(byId("user-new-role"));
     await refresh();
     await loadState();
     showToast("Пользователь создан");
