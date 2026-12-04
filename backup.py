@@ -242,6 +242,10 @@ def _validate_archive(archive: zipfile.ZipFile, staging_dir: Path) -> tuple[Path
                     f"{'documents/' + parent if parent else 'attachments'}/{stored_name}"
                 )
         archived_files = names - {MANIFEST_NAME, DATABASE_NAME}
+        # Сверяем в обе стороны: лишний файл не должен попасть на диск,
+        # а пропущенный оставил бы в базе ссылки на несуществующие файлы.
+        if expected_files - archived_files:
+            raise ValueError("В архиве не хватает файлов из базы данных")
         if not archived_files.issubset(expected_files):
             raise ValueError("В архиве есть файлы, отсутствующие в базе данных")
     finally:

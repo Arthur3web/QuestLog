@@ -165,6 +165,42 @@ def test_restore_rejects_path_traversal(client, board, tmp_path):
     assert client.get(f"/api/tasks/{task['id']}").get_json()["title"] == "Не трогать"
 
 
+def test_restore_rejects_archive_missing_files(client, board):
+    board_id, columns = board
+    task = make_task(client, board_id, columns["Бэклог"], "Не трогать")
+    attachment = client.post(
+        f"/api/tasks/{task['id']}/attachments",
+        data={"file": (io.BytesIO(b"saved attachment"), "saved.txt")},
+        content_type="multipart/form-data",
+    ).get_json()
+    with server.app.app_context():
+        attachment_name = server.get_db().execute(
+            "SELECT stored_name FROM attachments WHERE id=?", (attachment["id"],)
+        ).fetchone()["stored_name"]
+    export = client.post("/api/backups")
+    with zipfile.ZipFile(io.BytesIO(export.data)) as source:
+        entries = [
+            (name, source.read(name))
+            for name in source.namelist()
+            if name != f"attachments/{attachment_name}"
+        ]
+    export.close()
+    contents = io.BytesIO()
+    with zipfile.ZipFile(contents, "w") as archive:
+        for name, data in entries:
+            archive.writestr(name, data)
+
+    response = client.post(
+        "/api/backups/restore",
+        data={"file": (io.BytesIO(contents.getvalue()), "backup.zip")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    assert "не хватает" in response.get_json()["error"]
+    assert client.get(f"/api/tasks/{task['id']}").get_json()["title"] == "Не трогать"
+    assert (Path(server.ATTACH_DIR) / attachment_name).is_file()
+
+
 def test_automatic_backup_is_listed_and_restorable(client, board):
     board_id, columns = board
     task = make_task(client, board_id, columns["Бэклог"], "Сохранённая задача")

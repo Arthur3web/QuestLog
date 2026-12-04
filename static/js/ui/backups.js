@@ -1,5 +1,6 @@
 import { showToast } from "../core/toast.js";
 import { confirmDialog, hideModal, showModal } from "../core/modal.js";
+import { downloadFile } from "../core/download.js";
 
 async function responseError(response) {
   try {
@@ -42,22 +43,12 @@ function formatSize(size) {
 }
 
 async function downloadBackup(button) {
-  button.disabled = true;
-  try {
-    const response = await fetch("/api/backups", { method: "POST" });
-    if (!response.ok) throw new Error(await responseError(response));
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "QuestLog-backup.zip";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Резервная копия скачана");
-  } catch (error) {
-    showToast(error.message || "Не удалось создать резервную копию");
-  } finally {
-    button.disabled = false;
-  }
+  await downloadFile("/api/backups", {
+    busy: button,
+    pending: "Готовим резервную копию…",
+    success: "Резервная копия скачана",
+    fetchOptions: { method: "POST" },
+  });
 }
 
 async function restoreBackup(source, restoreButton, fileInput = null) {
@@ -119,6 +110,6 @@ export function bindBackups() {
   });
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
-    if (file) restoreBackup(file, downloadButton, fileInput);
+    if (file) restoreBackup(file, restoreButton, fileInput);
   });
 }

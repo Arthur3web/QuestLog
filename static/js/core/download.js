@@ -43,7 +43,7 @@ async function errorMessage(response) {
 
 // busy — кнопка или ссылка, которую надо погасить на время подготовки:
 // нажатие должно быть видно сразу, а не только когда появится файл.
-export async function downloadFile(url, { filename, busy, pending, success } = {}) {
+export async function downloadFile(url, { filename, busy, pending, success, fetchOptions = {} } = {}) {
   const button = busy || null;
   const saved = button
     ? { disabled: button.disabled, aria: button.getAttribute("aria-disabled") }
@@ -58,7 +58,7 @@ export async function downloadFile(url, { filename, busy, pending, success } = {
   showToast(pending || "Готовим файл…");
 
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, fetchOptions);
     if (!response.ok) throw new Error(await errorMessage(response));
     const blob = await response.blob();
     const name = filename || filenameFromResponse(response, "");
