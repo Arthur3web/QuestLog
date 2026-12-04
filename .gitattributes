@@ -6,6 +6,9 @@
 # core.autocrlf=true постоянно предупреждает про CRLF↔LF.
 # ============================================================
 
+# Все текстовые файлы по умолчанию — LF; двоичные Git определит сам.
+* text=auto eol=lf
+
 *.py   text eol=lf
 *.js   text eol=lf
 *.mjs  text eol=lf
