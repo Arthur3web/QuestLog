@@ -404,7 +404,7 @@ QuestLog/
   requirements.txt      — зависимости: Flask, waitress, pywebview, pystray, pillow
   check_js.py           — проверка синтаксиса JS-модулей (см. «Перед коммитом»)
   build_exe.py          — сборка настольного приложения в один .exe (PyInstaller)
-  tests/                — тесты API на pytest (см. «Тесты»)
+  tests/                — тесты API на pytest и jsdom-тесты (см. «Тесты»)
   .gitattributes        — переводы строк: текстовые файлы хранятся в LF
   scripts/pre-commit    — git-хук, запускающий check_js.py перед коммитом
   run.sh / run.bat      — запуск режима браузера в один клик
@@ -428,6 +428,8 @@ QuestLog/
         command-palette.js      — палитра команд Ctrl+K
         backups.js              — экспорт, восстановление и список автоматических копий
         filters.js              — поиск, фильтры задач и сохранённые представления
+        select-picker.js        — общий выпадающий список: кнопка, меню, клавиатура
+        mobile-shell.js         — нижняя панель «Ещё» на узких экранах
         theme.js                — выбор темы оформления и её запоминание
 ```
 
@@ -455,6 +457,18 @@ QuestLog/
 ```bash
 pip install -r requirements.txt
 python -m pytest
+```
+
+Отдельные файлы покрывают ограничение попыток входа и заявок
+(`tests/test_security.py`), резервные копии (`tests/test_backup.py`),
+повторяющиеся задачи (`tests/test_recurrence.py`), зависимости
+(`tests/test_dependencies.py`) и шаблоны (`tests/test_templates.py`).
+
+Юнит-тесты фронтенда проверяют общий селект-пикер в jsdom:
+
+```bash
+npm install
+npm test
 ```
 
 Что проверяется: вход, регистрация, роли и закрытость API от гостя
@@ -512,5 +526,4 @@ python check_js.py --install-hooks
 
 Если доска всё-таки не открылась, `index.html` покажет красное сообщение
 вместо пустого поля и подскажет запустить `check_js.py`; кроме того,
-`boot()` в `main.js` пишет ошибку в консоль (F12).
 `boot()` в `main.js` пишет ошибку в консоль (F12).
