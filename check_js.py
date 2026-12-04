@@ -78,6 +78,47 @@ def js_files() -> list[Path]:
     return sorted(p for p in JS_ROOT.rglob("*.js") if p.is_file())
 
 
+def tracked_crlf_files() -> tuple[bool, list[str]]:
+    """Ищет CRLF в индексе отслеживаемых текстовых файлов.
+
+    Проверяем именно индекс (i/crlf или i/mixed), а не рабочую копию: при
+    core.autocrlf=true рабочая копия может быть в CRLF, но git нормализует
+    её при добавлении. Опасен блоб, который уже лежит в индексе и попадёт
+    в коммит. .bat — намеренное исключение (eol=crlf).
+    """
+    if not (ROOT / ".git").exists():
+        return False, []
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "--eol", "-z"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError:
+        return False, []
+    if proc.returncode != 0:
+        return False, []
+
+    bad: list[str] = []
+    for record in proc.stdout.split("\0"):
+        if not record:
+            continue
+        meta, _, path = record.partition("\t")
+        parts = meta.split(maxsplit=2)
+        if len(parts) < 3:
+            continue
+        index_eol, _worktree_eol, attr = parts
+        # Бинарные файлы git помечает i/-text; их CRLF не наш случай.
+        if not attr.startswith("attr/text") or path.endswith(".bat"):
+            continue
+        if index_eol in ("i/crlf", "i/mixed"):
+            bad.append(f"{path} ({index_eol})")
+    return True, bad
+
+
 def check(node: str, path: Path) -> str | None:
     """Возвращает текст ошибки или None, если файл валиден."""
     src = path.read_text(encoding="utf-8")
@@ -103,6 +144,22 @@ def main() -> int:
 
     if "--install-hooks" in sys.argv:
         return install_hooks()
+
+    git_checked, crlf_files = tracked_crlf_files()
+    if crlf_files:
+        print(
+            "check_js: в индексе есть CRLF в текстовых файлах — "
+            f"{len(crlf_files)} шт.:\n"
+        )
+        for path in crlf_files:
+            print(f"  [FAIL] {path}")
+        print(
+            "\nПереведите эти файлы в LF и добавьте заново: "
+            "sed -i 's/\\r$//' <файл>"
+        )
+        return 1
+    if not git_checked:
+        print("check_js: git не найден — проверка CRLF пропущена.")
 
     node = find_node()
     if node is None:

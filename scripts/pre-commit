@@ -13,8 +13,10 @@
 # Обойти в крайнем случае:  git commit --no-verify
 # ============================================================
 
-# Запускаем только если среди изменений есть JS или сам скрипт проверки.
-changed=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(js|mjs)$|^check_js\.py$')
+# Запускаем при любом изменении: check_js.py проверяет не только
+# синтаксис JS, но и CRLF во всём индексе. Пропускать его для .md,
+# .css или .txt нельзя — именно так CRLF-блоб и проскочил бы.
+changed=$(git diff --cached --name-only --diff-filter=ACMR)
 if [ -z "$changed" ]; then
   exit 0
 fi
