@@ -163,6 +163,23 @@ test("keyboard navigation moves focus", () => {
   cleanup();
 });
 
+test("Space activates the focused option instead of moving focus", () => {
+  const select = makeSelect();
+  enhance(select, {});
+  triggerOf(select).click();
+  const p = popup();
+  const opts = [...p.querySelectorAll('[data-testid="select-picker-option"]')];
+  opts[1].focus();
+  const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+  opts[1].dispatchEvent(space);
+  assert.equal(space.defaultPrevented, false, "Space is left to the button");
+  assert.equal(document.activeElement, opts[1], "Space does not move focus");
+  opts[1].click();
+  assert.equal(select.value, opts[1].dataset.value, "focused option is chosen");
+  assert.equal(p.hidden, true, "popup closes after choosing");
+  cleanup();
+});
+
 test("destroy removes controller and restores select", () => {
   const select = makeSelect();
   const controller = enhanceSelect(select, {});

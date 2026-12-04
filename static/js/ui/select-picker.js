@@ -118,8 +118,9 @@ function bindPickerGlobalEvents() {
   });
 }
 
-// Ручная синхронизация: обычно не нужна (сеттер value перехвачен),
-// но полезна, если override не сработал или значение менялось без события.
+// Ручная синхронизация: после записи value обычно не нужна (сеттер
+// перехвачен), но нужна после пересборки options через innerHTML и если
+// override не сработал.
 export function syncSelect(select) {
   pickerControllers.get(select)?.sync();
 }
@@ -306,7 +307,6 @@ export function enhanceSelect(select, config = {}) {
       minWidth: typeof config.minWidth === "number" ? config.minWidth : 180,
     });
     popup.style.width = `${result.width}px`;
-    popup.style.maxHeight = "none";
     popup.style.maxHeight = `${result.maxHeight}px`;
     popup.style.left = `${result.left}px`;
     popup.style.top = result.openAbove ? "auto" : `${rect.bottom + MENU_GAP}px`;
@@ -461,8 +461,10 @@ export function enhanceSelect(select, config = {}) {
       if (match) match.focus();
       return;
     }
+    // Пробел не перехватываем: он должен нажать кнопку пункта штатно,
+    // а не перевести фокус на следующий, как стрелки.
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" &&
-        event.key !== "Home" && event.key !== "End" && event.key !== " ") return;
+        event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
     const list = enabledOptions(menu);
     if (!list.length) return;
@@ -477,7 +479,7 @@ export function enhanceSelect(select, config = {}) {
     list[next].focus();
   });
 
-    // Варианты статуса и исполнителя обновляются динамически.
+  // Варианты статуса и исполнителя обновляются динамически.
   const observer = new MutationObserver(() => {
     sync();
     if (!popup.hidden) {
