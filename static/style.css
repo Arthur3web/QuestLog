@@ -2403,6 +2403,25 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   animation: toast-in 0.18s ease-out;
 }
 .toast.hidden { display: none; }
+/* Действие в тосте: «Отменить» — кнопка рядом с текстом, того же
+   цвета и рамки, чтобы читалась как часть уведомления, а не ссылка. */
+.toast-action {
+  margin-left: 10px;
+  padding: 2px 9px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-action:hover { background: var(--surface-sunken); }
+.toast-action:disabled { opacity: 0.5; cursor: default; }
+html[data-theme="poster"] .toast-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
 
 /* ============================================================
    Sliding calendar panel
@@ -2632,6 +2651,304 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   font-size: 11px;
   font-weight: 600;
   color: var(--danger);
+}
+
+/* ============================================================
+   Мои сроки — сводка по всем доскам в правой шторке
+   ============================================================ */
+.my-day-panel {
+  width: 460px;
+  /* Шторка, а не страница: на узком окне остаётся полоска доски и
+     видно, что сводка — временная панель поверх неё. */
+  max-width: 92vw;
+  transition: none;
+}
+.my-day-heading { min-width: 0; }
+/* Крестик стоит в строке названия, а подпись уходит во вторую
+   строку сетки — так длина счётчиков не сдвигает кнопку закрытия. */
+.my-day-panel .calendar-panel-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title close"
+    "sub sub";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 3px;
+}
+.my-day-panel .my-day-heading { display: contents; }
+.my-day-panel .my-day-heading h3 {
+  grid-area: title;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.my-day-panel .my-day-heading .my-day-sub {
+  grid-area: sub;
+  margin: 0;
+}
+.my-day-panel .calendar-panel-header .modal-close { grid-area: close; }
+.my-day-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  overflow: visible;
+  color: var(--on-accent);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.my-day-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 3px 8px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  white-space: nowrap;
+}
+.my-day-summary-item strong {
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.my-day-summary-overdue strong { color: var(--danger); }
+html[data-theme="poster"] .my-day-sub { color: var(--poster-paper); }
+html[data-theme="poster"] .my-day-summary-item {
+  border-color: var(--poster-ink);
+  background: var(--poster-paper);
+  color: var(--poster-ink);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-ink); }
+html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-red); }
+.my-day-body {
+  gap: 16px;
+  overflow-y: auto;
+}
+.my-day-status {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.my-day-status[hidden] { display: none; }
+.my-day-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.my-day-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: var(--border-width) solid var(--border-soft);
+}
+.my-day-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.my-day-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.my-day-section-head h4 {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.my-day-section-overdue .my-day-section-head h4 { color: var(--danger); }
+.my-day-section-today .my-day-section-head h4 { color: var(--accent); }
+.my-day-section-count {
+  /* Это число задач, а не кнопка и не иконка: без рамки и фона,
+     как счётчик у проекта ниже. */
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text-faint);
+  font-family: var(--font-display);
+  font-size: 11px;
+  text-align: right;
+}
+.my-day-project {
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+.my-day-project-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: var(--border-width) solid var(--border-soft);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+}
+.my-day-project-head span:last-child { color: var(--text-faint); }
+.my-day-task {
+  display: flex;
+  width: 100%;
+  align-items: stretch;
+  border-top: var(--border-width) solid var(--border-soft);
+  background: transparent;
+}
+.my-day-task:first-child { border-top: 0; }
+.my-day-task:hover { background: var(--surface); }
+.my-day-task-open {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 0 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.my-day-task-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+.my-day-task-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+.my-day-task-action:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.my-day-task-action:disabled { cursor: wait; opacity: 0.6; }
+.my-day-task-action .icon {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+}
+.my-day-task-date {
+  position: relative;
+  display: flex;
+}
+/* Настоящий input нужен только как якорь календаря: нажимается
+   кнопка «Срок», а попап позиционируется по этому полю. */
+.my-day-task-date-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.my-day-task-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.my-day-task-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.my-day-task-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+.my-day-task-context {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.my-day-task-due-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.my-day-task-age {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-wash);
+  color: var(--danger);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.my-day-task .card-due.overdue .card-due-label { color: var(--text-muted); }
+.my-day-task .card-due.overdue .card-due-value {
+  text-decoration: underline;
+  text-decoration-color: var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+/* На узкой панели подписи быстрых действий уступают место значкам:
+   название задачи важнее, а aria-label у кнопок остаётся. */
+@media (max-width: 380px) {
+  .my-day-task-action { padding: 5px; }
+  .my-day-task-action-label { display: none; }
+  .my-day-task-actions { padding-right: 6px; }
+}
+.my-day-empty {
+  margin: 0;
+  padding: 2px 0 4px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+@media (max-width: 300px) {
+  /* На самой узкой панели счётчики и срок переносятся на вторую
+     строку, а не обрезаются многоточием. */
+  .my-day-sub {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+  }
 }
 
 /* ============================================================
@@ -3574,7 +3891,10 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
     align-items: center;
     justify-content: center;
   }
-  .calendar-panel {
+  /* Календарь на телефоне — отдельный экран на всю ширину; «Мои
+     сроки» это не нужно: сводка остаётся шторкой справа, чтобы
+     доска за ней не исчезала. */
+  .calendar-panel:not(.my-day-panel) {
     top: 0;
     right: 0;
     bottom: 0;
@@ -3587,14 +3907,14 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
     border-left: 0;
     transform: translateY(100%);
   }
-  .calendar-panel.open { transform: translateY(0); }
-  .calendar-panel-header {
+  .calendar-panel:not(.my-day-panel).open { transform: translateY(0); }
+  .calendar-panel:not(.my-day-panel) .calendar-panel-header {
     flex: 0 0 auto;
     padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
   }
   .calendar-panel-header .modal-close { width: 44px; height: 44px; }
   .calendar-month-nav .icon-btn { width: 44px; height: 44px; padding: 8px; }
-  .calendar-panel-body {
+  .calendar-panel:not(.my-day-panel) .calendar-panel-body {
     flex: 1 1 auto;
     min-height: 0;
     gap: 6px;
@@ -3660,17 +3980,13 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   .modal input,
   .modal select,
   .modal textarea { font-size: 16px; }
-  .board-menu {
-    width: min(320px, calc(100vw - 24px));
-    min-width: 0;
-    max-height: min(60dvh, 360px);
-  }
+  .board-menu-panel { max-height: min(82dvh, 720px); }
 }
 
 @media (max-width: 480px) and (max-height: 520px) {
-  .calendar-panel-header { padding-top: env(safe-area-inset-top); }
-  .calendar-panel-header h3 { font-size: 14px; }
-  .calendar-panel-body { gap: 2px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .calendar-panel:not(.my-day-panel) .calendar-panel-header { padding-top: env(safe-area-inset-top); }
+  .calendar-panel:not(.my-day-panel) .calendar-panel-header h3 { font-size: 14px; }
+  .calendar-panel:not(.my-day-panel) .calendar-panel-body { gap: 2px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
   .calendar-month-nav .icon-btn,
   .calendar-panel-header .modal-close { width: 40px; height: 40px; min-height: 40px; }
   .calendar-grid { gap: 1px; }

@@ -1,5 +1,6 @@
 """Тесты API: задачи, перенос, срок выполнения и удаление колонок."""
 
+import datetime
 import io
 
 import pytest
@@ -107,6 +108,52 @@ def test_create_task_with_due_date(client, board):
     res = make_task(client, board_id, cols["Бэклог"], due_date="2026-01-15")
     assert res.status_code == 201
     assert res.get_json()["due_date"] == "2026-01-15"
+
+
+def test_create_task_keeps_tags_and_assignee_after_reload(client, board, admin_id, fresh_client):
+    """Теги и выбранный исполнитель сохраняются в базе, а не только в ответе."""
+    board_id, cols = board
+    res = make_task(
+        client, board_id, cols["Бэклог"],
+        title="Купить хлеб",
+        tags=["  Дом ", "", "Срочно"],
+        assignee_id=admin_id,
+    )
+    assert res.status_code == 201, res.get_json()
+    created = res.get_json()
+    assert created["tags"] == ["Дом", "Срочно"]
+    assert created["assignee_id"] == admin_id
+
+    # Новая вкладка читает задачу заново из базы — как после перезагрузки.
+    reloaded = fresh_client.get(f"/api/tasks/{created['id']}")
+    assert reloaded.status_code == 200, reloaded.get_json()
+    body = reloaded.get_json()
+    assert body["tags"] == ["Дом", "Срочно"]
+    assert body["assignee_id"] == admin_id
+
+
+
+
+def test_update_task_keeps_tags_and_assignee_after_reload(client, board, admin_id, fresh_client):
+    """После PUT теги и исполнитель сохраняются в базе, а не только в ответе."""
+    board_id, cols = board
+    task = make_task(client, board_id, cols["Бэклог"], title="Купить хлеб").get_json()
+
+    res = client.put(
+        f"/api/tasks/{task['id']}",
+        json={"tags": ["  Дом ", "", "Срочно"], "assignee_id": admin_id},
+    )
+    assert res.status_code == 200, res.get_json()
+    updated = res.get_json()
+    assert updated["tags"] == ["Дом", "Срочно"]
+    assert updated["assignee_id"] == admin_id
+
+    # Новая вкладка читает задачу заново из базы — как после перезагрузки.
+    reloaded = fresh_client.get(f"/api/tasks/{task['id']}")
+    assert reloaded.status_code == 200, reloaded.get_json()
+    body = reloaded.get_json()
+    assert body["tags"] == ["Дом", "Срочно"]
+    assert body["assignee_id"] == admin_id
 
 
 # ------------------------------------------------------------
@@ -238,7 +285,7 @@ def test_inline_preview_allowed_for_pdf(client, board):
 
 @pytest.mark.parametrize("filename", ["страница.html", "картинка.svg", "заметка.txt"])
 def test_inline_preview_refused_for_other_types(client, board, filename):
-    """HTML и SVG не встраиваем: в контексте приложения они выполнили бы скрипт."""
+    """HTML и SVG не встраиваем во фрейм и не отдаем через ?inline=1: в контексте приложения они выполнили бы скрипт; в лайтбоксе HTML показывается текстом, SVG — картинкой."""
     board_id, cols = board
     task = make_task(client, board_id, cols["Бэклог"]).get_json()
     attachment = upload(client, task["id"], filename, b"<b>test</b>").get_json()
@@ -281,3 +328,68 @@ def test_update_comment_404_for_missing(client, board):
     """Чужой/несуществующий id — 404."""
     res = client.put("/api/comments/999999", json={"text": "где-то"})
     assert res.status_code == 404
+
+
+# ------------------------------------------------------------
+# «Мои сроки» — один запрос вместо состояния всех досок
+# ------------------------------------------------------------
+def my_day_tasks(client):
+    res = client.get("/api/my-day")
+    assert res.status_code == 200, res.get_json()
+    return res.get_json()["tasks"]
+
+
+def test_my_day_returns_only_tasks_in_terms(client, board, admin_id):
+    """Вчера, сегодня и +7 входят; +8, done и задача без срока — нет."""
+    board_id, cols = board
+    today = datetime.date.today()
+    state = client.get(f"/api/state?board_id={board_id}").get_json()
+    done_id = next(c["id"] for c in state["columns"] if c["is_done_state"])
+
+    def create(column_id, **fields):
+        fields.setdefault("assignee_id", admin_id)
+        return make_task(client, board_id, column_id, **fields).get_json()
+
+    overdue = create(
+        cols["Бэклог"],
+        due_date=(today - datetime.timedelta(days=2)).isoformat(),
+    )
+    today_task = create(cols["Бэклог"], due_date=today.isoformat())
+    week = create(
+        cols["Бэклог"],
+        due_date=(today + datetime.timedelta(days=7)).isoformat(),
+    )
+    create(cols["Бэклог"], due_date=(today + datetime.timedelta(days=8)).isoformat())
+    create(cols["Бэклог"])
+    create(done_id, due_date=today.isoformat())
+
+    tasks = my_day_tasks(client)
+    assert [t["id"] for t in tasks] == [
+        overdue["id"],
+        today_task["id"],
+        week["id"],
+    ]
+    item = tasks[1]
+    assert item["board_id"] == board_id
+    assert item["board_name"]
+    assert item["column_name"] == "Бэклог"
+    assert item["done_column_id"] == done_id
+
+
+def test_my_day_skips_tasks_of_other_users(client, board, admin_id, make_user):
+    """В сводку попадают только задачи текущего пользователя."""
+    board_id, cols = board
+    colleague = make_user()
+    due = datetime.date.today().isoformat()
+    mine = make_task(
+        client, board_id, cols["Бэклог"], due_date=due, assignee_id=admin_id
+    ).get_json()
+    make_task(
+        client, board_id, cols["Бэклог"], due_date=due, assignee_id=colleague["id"]
+    )
+
+    assert [t["id"] for t in my_day_tasks(client)] == [mine["id"]]
+
+
+def test_my_day_requires_sign_in(bare_client):
+    assert bare_client.get("/api/my-day").status_code == 401

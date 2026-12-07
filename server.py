@@ -3492,6 +3492,52 @@ def get_state():
 
 
 # ============================================================
+# «Мои сроки»: задачи со сроком на неделю вперёд одним запросом
+# ============================================================
+@app.route("/api/my-day")
+def get_my_day():
+    """Задачи текущего пользователя, которые попадают в «Мои сроки».
+
+    Экрану нужны только сроки до ближайшей недели, а не состояние
+    каждой доски целиком: тот запрос тянет все задачи со счётчиками.
+    Отбор тот же, что был на клиенте: назначено текущему пользователю,
+    не в done-колонке и срок не позже сегодня+7. Граница считается
+    по локальной дате: сервер и браузер живут на одной машине, иначе
+    «сегодня» у них разъехалось бы.
+    """
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Требуется вход"}), 401
+    cutoff = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+    db = get_db()
+    rows = db.execute(
+        """SELECT t.id, t.title, t.due_date, t.priority,
+                  t.board_id, b.name AS board_name,
+                  t.column_id, c.name AS column_name,
+                  (SELECT dc.id FROM columns dc
+                    WHERE dc.board_id = t.board_id AND dc.is_done_state = 1
+                    ORDER BY dc.position, dc.id LIMIT 1) AS done_column_id
+             FROM tasks t
+             JOIN columns c ON c.id = t.column_id
+             JOIN boards b ON b.id = t.board_id
+            WHERE t.assignee_id = ?
+              AND c.is_done_state = 0
+              AND t.due_date <> ''
+              AND t.due_date <= ?
+            ORDER BY t.due_date, t.id""",
+        (user["id"], cutoff),
+    ).fetchall()
+    return jsonify(
+        {
+            "tasks": [
+                dict(row) for row in rows
+                if board_access(row["board_id"], user=user, db=db)
+            ]
+        }
+    )
+
+
+# ============================================================
 # Columns
 # ============================================================
 @app.route("/api/columns", methods=["POST"])

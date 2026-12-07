@@ -214,6 +214,26 @@
   </div>
 </aside>
 
+<!-- Сводка по всем доскам: та же правая шторка, что у календаря. -->
+<div id="my-day-overlay" class="calendar-overlay hidden"></div>
+<aside id="my-day-panel" class="calendar-panel my-day-panel"
+       aria-labelledby="my-day-heading" aria-hidden="true" inert data-header-accent>
+  <div class="calendar-panel-header">
+    <div class="my-day-heading">
+      <h3 id="my-day-heading">Мои сроки</h3>
+      <p id="my-day-sub" class="my-day-sub"></p>
+    </div>
+    <button id="my-day-close-btn" class="modal-close" title="Скрыть"
+            aria-label="Скрыть мои сроки">
+      <span data-icon="close"></span>
+    </button>
+  </div>
+  <div class="calendar-panel-body my-day-body">
+    <p id="my-day-status" class="my-day-status" role="status" hidden></p>
+    <div id="my-day-content" class="my-day-content"></div>
+  </div>
+</aside>
+
 <!-- Панель проекта: описание, обновления и документы доски.
      Отдельная страница, поэтому поверхность доски не меняется —
      открывается поверх, как панель календаря. -->
