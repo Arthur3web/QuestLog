@@ -34,6 +34,7 @@ import datetime
 import calendar
 import logging
 import shutil
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -347,6 +348,14 @@ THEMES = ("retro", "poster")
 # Сколько дней без движения считать зависанием.
 STUCK_STALE_DAYS = 14
 
+# Страховка перед миграцией схемы: снимок базы и проверка целостности.
+PRE_MIGRATE_PREFIX = "questlog-pre-migrate-"
+PRE_MIGRATE_RETENTION = 7
+
+
+class DatabaseStartupError(RuntimeError):
+    """База не прошла проверку или обновление — сервер не запускаем."""
+
 # Предел для документа, который правят в приложении. Совпадает с тем,
 # до какого размера просмотрщик вообще тянет текст в браузер.
 MAX_TEXT_DOCUMENT_BYTES = 256 * 1024
@@ -586,11 +595,109 @@ def close_db(_exc):
         db.close()
 
 
-def init_db():
+def latest_backup_path():
+    """Путь к самой свежей ZIP-копии в папке резервных копий."""
+    try:
+        backups = [
+            path for path in Path(BACKUP_DIR).glob("*.zip") if path.is_file()
+        ]
+        if not backups:
+            return ""
+        latest = max(
+            backups, key=lambda path: (path.stat().st_mtime_ns, path.name)
+        )
+        return str(latest)
+    except OSError:
+        return ""
+
+
+def _startup_error(reason):
+    latest = latest_backup_path()
+    hint = (
+        f"Последняя копия: {latest}"
+        if latest else "Готовых резервных копий пока нет."
+    )
+    return DatabaseStartupError(
+        f"{reason}. Сервер не запущен.\n{hint}"
+    )
+
+
+def _database_quick_check():
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    try:
+        row = conn.execute("PRAGMA quick_check").fetchone()
+        return row[0] if row else ""
+    finally:
+        conn.close()
+
+
+def _assert_database_quick_check():
+    try:
+        result = _database_quick_check()
+    except sqlite3.Error as exc:
+        raise _startup_error(
+            f"Не удалось проверить базу (PRAGMA quick_check): {exc}"
+        ) from exc
+    if result != "ok":
+        raise _startup_error(
+            f"База повреждена (PRAGMA quick_check: {result or 'нет ответа'})"
+        )
+
+
+def _snapshot_before_migration():
+    """Дешёвый снимок только базы через SQLite backup, последние 7."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup_dir = Path(BACKUP_DIR)
+    destination = backup_dir / f"{PRE_MIGRATE_PREFIX}{stamp}.db"
+    temporary = destination.with_suffix(".db.tmp")
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        source = sqlite3.connect(DB_PATH, timeout=10)
+        try:
+            target = sqlite3.connect(str(temporary))
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+        os.replace(temporary, destination)
+    except (OSError, sqlite3.Error) as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise _startup_error(
+            f"Не удалось сделать снимок базы перед миграцией: {exc}"
+        ) from exc
+
+    try:
+        snapshots = sorted(
+            backup_dir.glob(f"{PRE_MIGRATE_PREFIX}*.db"),
+            key=lambda path: (path.stat().st_mtime_ns, path.name),
+            reverse=True,
+        )
+        for stale in snapshots[PRE_MIGRATE_RETENTION:]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _init_db_impl():
+    has_database = os.path.exists(DB_PATH) and os.path.getsize(DB_PATH) > 0
+    if has_database:
+        _assert_database_quick_check()
+        _snapshot_before_migration()
+
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    conn.executescript(
-        """
+    step = "создать схему базы"
+    try:
+        conn.executescript(
+            """
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -718,33 +825,53 @@ def init_db():
 
         CREATE INDEX IF NOT EXISTS idx_project_events_board
             ON project_events(board_id, id);
-        """
-    )
-    migrate_db(conn)
-    conn.commit()
-
-    # Seed default user, board, columns on first run
-    cur = conn.execute("SELECT COUNT(*) c FROM users")
-    if cur.fetchone()["c"] == 0:
-        conn.execute(
-            "INSERT INTO users (name, color, created_at) VALUES (?,?,?)",
-            ("Я", DEFAULT_COLORS[0], now_iso()),
+            """
         )
+        step = "обновить базу"
+        migrate_db(conn)
+        conn.commit()
+        step = "заполнить базу"
 
-    cur = conn.execute("SELECT COUNT(*) c FROM boards")
-    if cur.fetchone()["c"] == 0:
-        cur = conn.execute(
-            "INSERT INTO boards (name, created_at) VALUES (?,?)",
-            ("Моя доска", now_iso()),
-        )
-        board_id = cur.lastrowid
-        for i, name in enumerate(DEFAULT_COLUMNS):
+        # Seed default user, board, columns on first run
+        cur = conn.execute("SELECT COUNT(*) c FROM users")
+        if cur.fetchone()["c"] == 0:
             conn.execute(
-                "INSERT INTO columns (board_id, name, position, is_done_state) VALUES (?,?,?,?)",
-                (board_id, name, i, 1 if name in ("Done", "Cancelled") else 0),
+                "INSERT INTO users (name, color, created_at) VALUES (?,?,?)",
+                ("Я", DEFAULT_COLORS[0], now_iso()),
             )
-    conn.commit()
-    conn.close()
+
+        cur = conn.execute("SELECT COUNT(*) c FROM boards")
+        if cur.fetchone()["c"] == 0:
+            cur = conn.execute(
+                "INSERT INTO boards (name, created_at) VALUES (?,?)",
+                ("Моя доска", now_iso()),
+            )
+            board_id = cur.lastrowid
+            for i, name in enumerate(DEFAULT_COLUMNS):
+                conn.execute(
+                    "INSERT INTO columns (board_id, name, position, is_done_state) VALUES (?,?,?,?)",
+                    (board_id, name, i, 1 if name in ("Done", "Cancelled") else 0),
+                )
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        raise _startup_error(
+            f"Не удалось {step}: {exc}"
+        ) from exc
+    finally:
+        conn.close()
+
+
+def init_db():
+    """Старт базы: любая ошибка — DatabaseStartupError с путём к копии."""
+    try:
+        _init_db_impl()
+    except DatabaseStartupError:
+        raise
+    except Exception as exc:
+        raise _startup_error(
+            f"Не удалось подготовить базу: {exc}"
+        ) from exc
 
 
 # ============================================================
@@ -4684,7 +4811,11 @@ def admin_delete_user(user_id):
 # Entrypoint
 # ============================================================
 if __name__ == "__main__":
-    init_db()
+    try:
+        init_db()
+    except DatabaseStartupError as exc:
+        print(f"[QuestLog] {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     start_backup_scheduler(DB_PATH, ATTACH_DIR, DOC_DIR, BACKUP_DIR)
     port = int(os.environ.get("TASKBOARD_PORT", "8420"))
     print(f"QuestLog запущен: http://127.0.0.1:{port}")

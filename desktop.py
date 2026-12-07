@@ -418,12 +418,30 @@ def run_ui(port, start_hidden):
                 pass
 
 
+def show_startup_error(message):
+    """Показать отказ старта, даже если приложение запущено свёрнутым."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                None, str(message), "QuestLog не запущен", 0x10
+            )
+            return
+        except Exception:
+            pass
+    print(f"[QuestLog] {message}", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser(description="QuestLog desktop (tray) launcher")
     ap.add_argument("--hidden", action="store_true", help="start minimized to tray")
     args = ap.parse_args()
 
-    server.init_db()
+    try:
+        server.init_db()
+    except server.DatabaseStartupError as exc:
+        show_startup_error(str(exc))
+        return
     port, reused = acquire_port()
 
     if reused:
