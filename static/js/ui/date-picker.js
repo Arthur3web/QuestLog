@@ -171,6 +171,12 @@ function positionPopup() {
 
 export function openDatePicker(/** @type {HTMLInputElement} */ input) {
   ensurePopup();
+  // Переключение между двумя полями даты: попап один, поэтому снимаем
+  // состояние с прежнего поля, иначе оно остаётся подсвеченным.
+  if (activeInput && activeInput !== input) {
+    activeInput.classList.remove("dp-active");
+    activeInput.setAttribute("aria-expanded", "false");
+  }
   activeInput = input;
   const base = parseKey(input.value) || new Date();
   viewDate = new Date(base.getFullYear(), base.getMonth(), 1);

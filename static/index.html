@@ -122,15 +122,20 @@
   <section id="task-filters-panel" class="task-filters-panel" aria-label="Фильтры задач"
            aria-hidden="true" hidden inert>
     <div class="task-filters-head">
-      <h3>Представления и фильтры</h3>
+      <h3>Фильтры</h3>
       <button id="task-filters-close" class="modal-close task-filters-close" type="button"
               aria-label="Закрыть фильтры"><span data-icon="close"></span></button>
     </div>
     <div class="task-filters-content">
-      <div class="task-filter-field">
-        <span id="saved-view-label">Сохранённое представление</span>
-        <select id="saved-view-select" aria-labelledby="saved-view-label"></select>
+      <div class="task-filter-field task-filter-saved">
+        <span id="saved-view-label">Сохранённый вид</span>
+        <div class="task-filter-saved-row">
+          <select id="saved-view-select" aria-labelledby="saved-view-label"></select>
+          <button id="saved-view-delete" class="task-filter-delete" type="button"
+                  title="Удалить выбранный вид" aria-label="Удалить выбранный вид" hidden>Удалить</button>
+        </div>
       </div>
+      <p class="task-filter-section-title">Условия отбора</p>
       <div class="task-filter-grid">
         <div class="task-filter-field">
           <span id="task-filter-assignee-label">Исполнитель</span>
@@ -173,7 +178,6 @@
           </p>
         </div>
         <button id="saved-view-save" class="btn-primary" type="button" disabled>Сохранить вид</button>
-        <button id="saved-view-delete" class="btn-delete" type="button" disabled>Удалить вид</button>
       </div>
       <p class="hint-text">Перетаскивание задач отключается, пока активны фильтры.</p>
     </div>
@@ -946,7 +950,7 @@
       <section id="board-menu-archive-section" class="board-menu-archive" hidden>
         <button id="board-menu-archive-toggle" class="board-menu-archive-toggle"
                 type="button" aria-expanded="false" aria-controls="board-menu-archived-list">
-          Архивированные
+          Архив
         </button>
         <ul id="board-menu-archived-list" class="board-menu-list" aria-label="Архивированные доски" hidden></ul>
       </section>

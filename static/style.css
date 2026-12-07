@@ -274,8 +274,8 @@ body {
   left: 0;
   display: flex;
   flex-direction: column;
-  width: min(380px, calc(100vw - 24px));
-  max-height: min(68dvh, 480px);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(62dvh, 430px);
   min-height: 0;
   overflow: hidden;
   pointer-events: auto;
@@ -286,8 +286,8 @@ body {
 }
 .board-menu-header {
   display: grid;
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px 12px;
   border-bottom: var(--border-width) solid var(--border-soft);
 }
 .board-menu-title-row { display: flex; align-items: center; justify-content: space-between; }
@@ -331,8 +331,8 @@ body {
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -389,22 +389,35 @@ body {
   color: var(--text-muted);
   font-size: 12px;
 }
-.board-menu-archive { margin-top: 8px; }
+.board-menu-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: var(--border-width) solid var(--border-soft);
+}
 .board-menu-archive-toggle {
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 0;
-  border-top: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   text-align: left;
+  font: inherit;
   font-size: 12px;
 }
-.board-menu-archive-toggle:hover { color: var(--text); }
+.board-menu-archive-toggle:hover {
+  background: var(--accent-glow);
+  color: var(--accent);
+}
 .board-menu-footer {
-  padding: 8px 12px;
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
   border-top: var(--border-width) solid var(--border-soft);
 }
 .board-menu-create {
@@ -460,6 +473,40 @@ body {
 .task-filters-panel h3 { margin: 0 0 12px; font-size: 15px; }
 .task-filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .task-filter-field > span { color: var(--text-muted); font-size: 12px; }
+.task-filter-saved {
+  gap: 5px;
+  padding-bottom: 12px;
+  border-bottom: var(--border-width) solid var(--border-soft);
+}
+.task-filter-saved-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.task-filter-saved-row select { flex: 1 1 auto; }
+.task-filter-delete {
+  flex: 0 0 auto;
+  padding: 0 9px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.task-filter-delete:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.task-filter-section-title {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
 .task-filter-field input,
 .task-filter-field select,
 .task-filter-save-row input {
@@ -485,21 +532,23 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .task-filter-actions {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin-top: 12px;
 }
-.task-filter-actions { justify-content: space-between; }
 .task-filter-save-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   align-items: stretch;
   gap: 8px;
   margin-top: 12px;
+  padding-top: 10px;
+  border-top: var(--border-width) solid var(--border-soft);
 }
 .task-filter-name-field {
   display: flex;
@@ -1130,7 +1179,7 @@ body {
 .select-picker-option:focus-visible { background: var(--accent-glow); }
 .select-picker-option:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 .select-picker-option[aria-selected="true"] {
   background: var(--surface-sunken);
@@ -2684,6 +2733,16 @@ html[data-theme="poster"] .toast-action:hover {
    Мои сроки — сводка по всем доскам в правой шторке
    ============================================================ */
 .my-day-panel {
+  --my-day-gap: 10px;
+  --my-day-pad: 12px 14px;
+  --my-day-section-gap: 6px;
+  --my-day-section-top: 9px;
+  --my-day-project-pad: 6px 9px;
+  --my-day-task-pad: 6px 0 6px 9px;
+  --my-day-actions-pad: 8px;
+  --my-day-task-main-gap: 2px;
+  --my-day-due-thickness: 1px;
+  --my-day-due-offset: 2px;
   width: 460px;
   /* Шторка, а не страница: на узком окне остаётся полоска доски и
      видно, что сводка — временная панель поверх неё. */
@@ -2701,7 +2760,8 @@ html[data-theme="poster"] .toast-action:hover {
     "sub sub";
   align-items: center;
   column-gap: 10px;
-  row-gap: 3px;
+  row-gap: 2px;
+  padding: 9px 14px 10px;
 }
 .my-day-panel .my-day-heading { display: contents; }
 .my-day-panel .my-day-heading h3 {
@@ -2710,6 +2770,8 @@ html[data-theme="poster"] .toast-action:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
+  letter-spacing: 0.06em;
 }
 .my-day-panel .my-day-heading .my-day-sub {
   grid-area: sub;
@@ -2718,47 +2780,55 @@ html[data-theme="poster"] .toast-action:hover {
 .my-day-panel .calendar-panel-header .modal-close { grid-area: close; }
 .my-day-sub {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 5px 7px;
+  gap: 2px 0;
   overflow: visible;
   color: var(--on-accent);
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 11.5px;
+  line-height: 1.35;
   white-space: normal;
+  opacity: 0.9;
 }
 .my-day-summary-item {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  padding: 3px 8px;
-  border: var(--border-width) solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--text);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   white-space: nowrap;
 }
+/* Счётчики — одна строка без коробок: в шапке и так тесно. */
+.my-day-summary-item + .my-day-summary-item::before {
+  content: "·";
+  margin: 0 6px 0 2px;
+  opacity: 0.55;
+}
 .my-day-summary-item strong {
-  color: var(--text);
-  font-size: 13px;
+  color: var(--on-accent);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.my-day-summary-overdue strong { color: var(--danger); }
 html[data-theme="poster"] .my-day-sub { color: var(--poster-paper); }
 html[data-theme="poster"] .my-day-summary-item {
-  border-color: var(--poster-ink);
-  background: var(--poster-paper);
-  color: var(--poster-ink);
+  border: 0;
+  background: none;
+  color: var(--poster-paper);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-ink); }
-html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-red); }
+html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-paper); }
+.my-day-body,
+.my-day-content {
+  gap: var(--my-day-gap);
+}
 .my-day-body {
-  gap: 16px;
+  padding: var(--my-day-pad);
   overflow-y: auto;
 }
 .my-day-status {
@@ -2770,13 +2840,12 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
 .my-day-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
 }
 .my-day-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 14px;
+  gap: var(--my-day-section-gap);
+  padding-top: var(--my-day-section-top);
   border-top: var(--border-width) solid var(--border-soft);
 }
 .my-day-section:first-child {
@@ -2820,11 +2889,11 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  padding: var(--my-day-project-pad);
   border-bottom: var(--border-width) solid var(--border-soft);
   color: var(--text-muted);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
 }
 .my-day-project-head span:last-child { color: var(--text-faint); }
@@ -2843,7 +2912,7 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
   flex: 1;
   gap: 8px;
   align-items: flex-start;
-  padding: 8px 0 8px 10px;
+  padding: var(--my-day-task-pad);
   border: 0;
   background: transparent;
   color: inherit;
@@ -2856,7 +2925,7 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
-  padding-right: 8px;
+  padding-right: var(--my-day-actions-pad);
 }
 .my-day-task-action {
   display: inline-flex;
@@ -2904,7 +2973,7 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--my-day-task-main-gap);
 }
 .my-day-task-title {
   display: -webkit-box;
@@ -2918,9 +2987,9 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
 }
 .my-day-task-meta {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px 9px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px 9px;
   color: var(--text-faint);
   font-size: 10.5px;
 }
@@ -2947,13 +3016,18 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
   font-weight: 700;
   white-space: nowrap;
 }
-.my-day-task .card-due.overdue .card-due-label { color: var(--text-muted); }
-.my-day-task .card-due.overdue .card-due-value {
-  text-decoration: underline;
-  text-decoration-color: var(--danger);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+.my-day-task .card-due {
+  --my-day-due-color: var(--text);
 }
+.my-day-task .card-due.overdue { --my-day-due-color: var(--danger); }
+.my-day-task .card-due.due-soon { --my-day-due-color: var(--accent); }
+.my-day-task .card-due .card-due-value {
+  text-decoration: underline;
+  text-decoration-color: var(--my-day-due-color);
+  text-decoration-thickness: var(--my-day-due-thickness);
+  text-underline-offset: var(--my-day-due-offset);
+}
+.my-day-task .card-stamp--normal { color: var(--text); }
 /* На узкой панели подписи быстрых действий уступают место значкам:
    название задачи важнее, а aria-label у кнопок остаётся. */
 @media (max-width: 380px) {
@@ -2963,9 +3037,9 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
 }
 .my-day-empty {
   margin: 0;
-  padding: 2px 0 4px;
+  padding: 1px 0 2px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 @media (max-width: 300px) {
@@ -5817,4 +5891,24 @@ select:not([multiple]) {
   .user-row .select-picker-trigger { min-height: 40px; }
   .user-role-select,
   .user-row .btn-secondary { min-height: 40px; }
+}
+
+/* Видимый фокус для клавиатурной навигации в панелях. */
+.task-filters-panel :focus-visible,
+.my-day-panel :focus-visible,
+.board-menu-panel :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Узкие экраны: крупнее зоны нажатия в панелях. */
+@media (max-width: 480px) {
+  .my-day-task-action {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  #board-menu-search {
+    min-height: 44px;
+  }
 }

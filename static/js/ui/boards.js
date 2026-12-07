@@ -101,18 +101,23 @@ export function renderBoardMenu() {
 
   const archiveSection = byId("board-menu-archive-section");
   const archiveToggle = byId("board-menu-archive-toggle");
-  const archiveMatches = archivedBoards.length > 0;
-  if (query && archiveMatches) boardArchiveExpanded = true;
-  archiveSection.hidden = !archiveMatches;
+  // Архив остается отдельным блоком под активными досками и свернут
+  // по умолчанию, чтобы не смешиваться со списком рабочих досок.
+  archiveSection.hidden = archivedBoards.length === 0;
   archivedList.hidden = !boardArchiveExpanded;
   archiveToggle.setAttribute("aria-expanded", String(boardArchiveExpanded));
-  archiveToggle.textContent = `Архивированные (${archivedBoards.length})`;
+  archiveToggle.textContent = `Архив (${archivedBoards.length})`;
 
   const empty = byId("board-menu-empty");
   empty.hidden = activeBoards.length > 0;
   empty.textContent = query
     ? "Нет совпадений среди активных досок."
     : "Нет активных досок.";
+}
+
+export function setBoardArchiveView(open) {
+  boardArchiveExpanded = Boolean(open);
+  renderBoardMenu();
 }
 
 function openBoardMenu() {
@@ -294,6 +299,11 @@ export function bindBoards() {
     }
   });
   menu.addEventListener("click", e => {
+    if (e.target.closest("#board-menu-archive-toggle")) {
+      setBoardArchiveView(!boardArchiveExpanded);
+      byId("board-menu-archive-toggle")?.focus();
+      return;
+    }
     const action = e.target.closest(".board-menu-action");
     if (action) {
       updateBoardArchive(Number(action.dataset.boardId), action.dataset.boardAction === "archive");
@@ -329,11 +339,6 @@ export function bindBoards() {
     else return;
     e.preventDefault();
     items[next].focus();
-  });
-  byId("board-menu-archive-toggle").addEventListener("click", () => {
-    boardArchiveExpanded = !boardArchiveExpanded;
-    renderBoardMenu();
-    byId("board-menu-archive-toggle").focus();
   });
   byId("board-menu-close").addEventListener("click", closeBoardMenu);
   byId("board-menu-create").addEventListener("click", () => {

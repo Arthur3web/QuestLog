@@ -8,6 +8,7 @@
 
 import { byId, escapeHtml } from "../core/dom.js";
 import { renderIcons } from "../core/icons.js";
+import { closePicker } from "./date-picker.js";
 
 const MENU_MARGIN = 8;
 const MENU_GAP = 4;
@@ -345,6 +346,9 @@ export function enhanceSelect(select, config = {}) {
   }
 
   function open() {
+    // Один попап на приложение: открытие списка закрывает календарь,
+    // даже если клик по триггеру не дошёл до document (stopPropagation).
+    closePicker();
     if (!popup.hidden) return;
     resetTypeAhead();
     // Страховка: подтягиваем подпись кнопки на случай, если сеттер

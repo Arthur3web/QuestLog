@@ -328,9 +328,9 @@ function dateAction(task) {
 function renderTask(task, section) {
   const priority = PRIORITY_ORDER.includes(task.priority) ? task.priority : "normal";
   const priorityLabel = PRIORITY_LABEL[priority];
-  // Приоритет — тот же текстовый штамп, что на карточке доски.
-  // Безымянный цветной квадрат читался как статус и был непонятен.
-  const priorityStamp = priority === "normal" ? "" :
+  // Приоритет — тот же текстовый штамп, что на карточке доски,
+  // включая обычный: в «Мои сроки» он тоже должен быть виден.
+  const priorityStamp =
     `<span class="card-stamp card-stamp--${priority} card-stamp--static" aria-hidden="true">${escapeHtml(priorityLabel)}</span>`;
   const age = ageLabel(task, section);
   const dueClass = section === "overdue" ? " overdue" :
@@ -347,7 +347,7 @@ function renderTask(task, section) {
     <span class="my-day-task-main">
       <span class="my-day-task-title">${escapeHtml(task.title)}</span>
       <span class="my-day-task-meta">
-        <span class="my-day-task-context">${priorityStamp ? `${priorityStamp} · ` : ""}${escapeHtml(task.column_name)}</span>
+        <span class="my-day-task-context">${priorityStamp} · ${escapeHtml(task.column_name)}</span>
         <span class="my-day-task-due-group">
           <span class="card-due${dueClass}"><span class="card-due-label">Срок:</span> <span class="card-due-value">${escapeHtml(dueLabel(task))}</span></span>
           ${age ? `<span class="my-day-task-age">Просрочено: ${escapeHtml(age)}</span>` : ""}

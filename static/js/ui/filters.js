@@ -176,7 +176,7 @@ function populateSavedViews() {
   savedViews.forEach(view => select.add(new Option(view.name, view.id)));
   select.value = selectedViewId;
   if (select.value !== selectedViewId) selectedViewId = "";
-  byId("saved-view-delete").disabled = !selectedViewId;
+  byId("saved-view-delete").hidden = !selectedViewId;
   syncSavedViewControls();
 }
 
@@ -382,6 +382,27 @@ export function bindTaskFilters(render) {
   const toggle = byId("task-filters-toggle");
   toggle.addEventListener("click", () => setPanelOpen(byId("task-filters-panel").hidden));
   byId("task-filters-close").addEventListener("click", () => setPanelOpen(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !byId("task-filters-panel").hidden) {
+      setPanelOpen(false);
+      return;
+    }
+    if (event.key !== "Tab" || byId("task-filters-panel").hidden) return;
+    const panel = byId("task-filters-panel");
+    const focusable = [...panel.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )].filter((element) => element.getClientRects().length > 0);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
   byId("task-filter-done").addEventListener("click", () => setPanelOpen(false));
   byId("task-filters-overlay").addEventListener("click", () => setPanelOpen(false));
   byId("saved-view-select").addEventListener("change", event => {
