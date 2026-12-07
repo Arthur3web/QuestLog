@@ -29,6 +29,12 @@ HOST = "127.0.0.1"
 BASE_PORT = 8420
 MAX_PORT_TRIES = 30
 
+# The desktop application is always the single-user Personal edition.
+os.environ["QUESTLOG_EDITION"] = "personal"
+os.environ["QUESTLOG_DATA_DIR"] = os.path.join(
+    os.path.expanduser("~"), ".questlog"
+)
+
 sys.path.insert(0, BASE_DIR)
 
 import server  # noqa: E402  (импортирует Flask-приложение без запуска; заодно создаёт/мигрирует APP_DIR)

@@ -55,6 +55,9 @@ APP_DIR = os.environ.get("QUESTLOG_DATA_DIR") or os.path.join(os.path.expanduser
 DB_PATH = os.path.join(APP_DIR, "taskboard.db")
 ATTACH_DIR = os.path.join(APP_DIR, "attachments")
 DOC_DIR = os.path.join(APP_DIR, "documents")
+APP_EDITION = os.environ.get("QUESTLOG_EDITION", "personal").strip().lower()
+if APP_EDITION not in {"personal", "corporate"}:
+    raise RuntimeError("QUESTLOG_EDITION должен быть personal или corporate")
 
 
 def resource_path(*parts):
@@ -176,7 +179,6 @@ os.makedirs(DOC_DIR, exist_ok=True)
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_BACKUP_BYTES + 1024 * 1024
 
-
 # Приложение живёт на петлевом адресе и не должно отвечать чужому домену:
 # иначе страница, чей DNS указывает на 127.0.0.1 (DNS rebinding), читала бы
 # базу как «свой» сайт. Если приложение открывают через туннель, его домен
@@ -235,9 +237,41 @@ def guard_local_requests():
     return None
 
 
-# Что доступно без входа: сама страница, статика, проверка версии и вход.
-# Публичная документация проекта тоже остаётся открытой по токену — это
-# отдельная ссылка, пароль на неё не выдаётся.
+@app.before_request
+def enforce_personal_edition():
+    if APP_EDITION != "personal":
+        return None
+
+    path = request.path
+    if path in {
+        "/api/auth/register",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/password",
+    }:
+        return jsonify({"error": "В Personal не используется вход по аккаунту"}), 404
+    if path.startswith((
+        "/api/admin/users",
+        "/api/admin/security-events",
+        "/api/admin/superadmin/transfer",
+        "/api/board-invites/",
+        "/public/docs/",
+    )) or path == "/api/update":
+        return jsonify({"error": "Функция доступна только в корпоративной версии"}), 404
+
+    parts = path.strip("/").split("/")
+    if (
+        len(parts) >= 4
+        and parts[:2] == ["api", "boards"]
+        and parts[2].isdigit()
+        and parts[3] in {"members", "invites", "sharing"}
+    ):
+        return jsonify({"error": "Функция доступна только в корпоративной версии"}), 404
+    return None
+
+
+# Корпоративные маршруты входа и проверки версии доступны без сессии.
+# Personal блокирует внутренний вход, а статус возвращает локальный профиль.
 PUBLIC_PATHS = {
     "/",
     "/api/health",
@@ -252,7 +286,7 @@ PUBLIC_PREFIXES = ("/static/", "/public/")
 
 @app.before_request
 def require_authentication():
-    """Закрыть данные от всех, кто не вошёл.
+    """Проверить сессию Corporate; Personal подставляет локальный профиль.
 
     Проверка домена и Origin остаётся первой линией (она отсекает чужую
     страницу ещё до проверки сессии), но паролем больше нельзя
@@ -880,7 +914,9 @@ def unique_archive_name(name, taken):
 @app.route("/api/health")
 def health():
     """Lightweight marker used by desktop.py to detect a running instance."""
-    return jsonify({"ok": True, "app": "QuestLog", "version": APP_VERSION})
+    return jsonify(
+        {"ok": True, "app": "QuestLog", "edition": APP_EDITION, "version": APP_VERSION}
+    )
 
 
 @app.route("/api/update")
@@ -1091,7 +1127,7 @@ def text_field(data, key, strip=True):
 
 
 def current_user():
-    """Учётная запись текущего запроса по cookie сессии. None — гость.
+    """Учётная запись текущего запроса; Personal использует локального владельца.
 
     Результат кэшируется в environ конкретного запроса, а не в g: g живёт
     вместе с контекстом приложения, и тестовый клиент, сохраняющий контекст,
@@ -1099,6 +1135,10 @@ def current_user():
     """
     if "questlog.user" in request.environ:
         return request.environ["questlog.user"]
+    if APP_EDITION == "personal":
+        user = _personal_owner()
+        request.environ["questlog.user"] = user
+        return user
     user = None
     token = request.cookies.get(SESSION_COOKIE)
     if token:
@@ -1193,6 +1233,32 @@ def _has_account(db):
     )
 
 
+def _personal_owner(db=None):
+    db = db or get_db()
+    row = db.execute(
+        "SELECT * FROM users WHERE role='superadmin' ORDER BY id LIMIT 1"
+    ).fetchone()
+    if row and row["is_active"] and row["approved_at"]:
+        return row
+    if row:
+        owner_id = row["id"]
+    else:
+        row = db.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
+        if row:
+            owner_id = row["id"]
+        else:
+            owner_id = _insert_user(db, "Я", None, "", "superadmin")
+
+    db.execute(
+        """UPDATE users SET role='superadmin', is_active=1,
+                  approved_at=COALESCE(approved_at, created_at)
+           WHERE id=?""",
+        (owner_id,),
+    )
+    db.commit()
+    return db.execute("SELECT * FROM users WHERE id=?", (owner_id,)).fetchone()
+
+
 def _pending_count(db):
     return db.execute(
         "SELECT COUNT(*) c FROM users WHERE approved_at IS NULL"
@@ -1267,6 +1333,7 @@ def auth_status():
         pending = _pending_count(db)
     return jsonify(
         {
+            "edition": APP_EDITION,
             "authenticated": user is not None,
             "needs_setup": not _has_account(db),
             "pending_users": pending,

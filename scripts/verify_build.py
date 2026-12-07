@@ -30,8 +30,25 @@ from console_out import use_utf8  # noqa: E402  — соседний модул�
 # Метки, которые обязаны быть в собранной статике. Берём свежие правки
 # интерфейса: если сборка старше их появления, значит, её не пересобрали.
 MARKERS = {
-    "static\\style.css": ["doc-rename-hint", "toast-in"],
-    "static\\js\\ui\\main.js": ["showAppVersion"],
+    "static\\style.css": ["doc-rename-hint", "toast-in", "user-advanced-details"],
+    "static\\js\\ui\\main.js": [
+        "showAppVersion", "api/board-invites",
+        "questlog-superadmin-transfer-notice",
+    ],
+    "static\\js\\ui\\users.js": [
+        "api/admin/superadmin/transfer", "api/admin/security-events",
+    ],
+    "static\\js\\ui\\auth.js": [
+        "setAppEdition", "QuestLog Personal", "QuestLog Corporate",
+    ],
+    "static\\js\\ui\\project-drawer.js": ["isPersonal"],
+    "static\\js\\domain\\store.js": ["canManageBoard", "isPersonal", "appEdition"],
+    "static\\index.html": [
+        "project-board-access", "project-invite-create",
+        "superadmin-transfer-form", "superadmin-transfer-section",
+        "security-events-list", "История действий с учётными записями",
+        "app-product-name", "project-public-access",
+    ],
     "static\\js\\core\\icons.js": ["check:"],
 }
 
@@ -52,11 +69,13 @@ def find(reader, wanted):
 def main():
     use_utf8()
     ap = argparse.ArgumentParser(description="Проверка содержимого собранного .exe")
-    ap.add_argument("--exe", default=str(ROOT / "dist" / "QuestLog.exe"))
+    ap.add_argument("--edition", choices=("personal", "corporate"), default="personal")
+    ap.add_argument("--exe", help="путь к .exe; по умолчанию зависит от редакции")
     ap.add_argument("--version", default="", help="ожидаемый номер версии")
     args = ap.parse_args()
 
-    exe = Path(args.exe)
+    binary_name = "QuestLog.exe" if args.edition == "personal" else "QuestLog-Corporate.exe"
+    exe = Path(args.exe) if args.exe else ROOT / "dist" / binary_name
     if not exe.exists():
         fail(f"нет файла {exe}")
 

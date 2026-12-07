@@ -23,6 +23,7 @@ export let currentBoardId = readNumber(LS_KEYS.boardId);
 // Вход проверяет сервер, поэтому подменить пользователя из интерфейса нельзя.
 export let currentUser = null;
 export let currentUserId = null;
+export let appEdition = "personal";
 
 export let openTaskId = null;
 export let openTaskSnapshot = null; // поля задачи на момент открытия/сохранения
@@ -51,6 +52,14 @@ export function setCurrentBoardId(id) {
 export function setCurrentUser(user) {
   currentUser = user || null;
   currentUserId = user ? user.id : null;
+}
+
+export function setAppEdition(edition) {
+  appEdition = edition === "corporate" ? "corporate" : "personal";
+}
+
+export function isPersonal() {
+  return appEdition === "personal";
 }
 
 export function isAdmin() {

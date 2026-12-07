@@ -11,7 +11,7 @@ import { API } from "../core/api.js";
 import { byId } from "../core/dom.js";
 import { hideModal, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { currentUser, isAdmin } from "../domain/store.js";
+import { currentUser, isAdmin, setAppEdition } from "../domain/store.js";
 
 let mode = "login";
 let needsSetup = false;
@@ -100,6 +100,7 @@ function bind() {
 // Возвращает вошедшего пользователя или null, показав экран входа.
 export async function ensureAuthenticated() {
   const status = await API.get("/api/auth/status");
+  setAppEdition(status.edition);
   if (status.authenticated) return status.user;
   needsSetup = Boolean(status.needs_setup);
   mode = needsSetup ? "register" : "login";

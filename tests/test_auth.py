@@ -33,6 +33,7 @@ def login(client, email, password, headers=None):
 def test_first_run_asks_for_first_account(bare_client):
     assert bare_client.get("/api/auth/status").get_json() == {
         "authenticated": False,
+        "edition": "corporate",
         "needs_setup": True,
         "pending_users": 0,
         "user": None,
