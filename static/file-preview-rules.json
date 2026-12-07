@@ -1,0 +1,14 @@
+{
+  "max_text_bytes": 262144,
+  "extensions": {
+    "image": ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico"],
+    "pdf": ["pdf"],
+    "text": [
+      "txt", "md", "markdown", "log", "csv", "tsv", "json", "xml", "yml", "yaml",
+      "ini", "cfg", "conf", "toml", "env", "py", "js", "mjs", "cjs", "ts", "tsx",
+      "jsx", "css", "html", "htm", "sh", "bash", "bat", "cmd", "ps1", "sql", "rb",
+      "go", "rs", "java", "kt", "c", "h", "cpp", "hpp", "cs", "php", "vue",
+      "gitignore", "editorconfig"
+    ]
+  }
+}

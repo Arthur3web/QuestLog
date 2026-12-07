@@ -331,7 +331,7 @@ def test_document_upload_validations(client, board):
 
 
 def test_inline_preview_only_for_pdf(client, board):
-    """HTML и SVG не встраиваются: на этом же origin они получили бы доступ к API."""
+    """HTML и SVG не встраиваются во фрейм и не отдается через ?inline=1: на этом же origin они получили бы доступ к API; в лайтбоксе HTML показывается текстом, SVG — картинкой."""
     board_id, _ = board
     pdf = upload_doc(client, board_id, "схема.pdf", b"%PDF-1.4\n%%EOF\n").get_json()
     page = upload_doc(client, board_id, "страница.html", b"<script>alert(1)</script>").get_json()
@@ -466,6 +466,30 @@ def test_event_written_with_author_from_session(client, board, admin_id):
     assert latest["user_id"] == admin_id
 
 
+def test_create_task_rejects_unknown_priority(client, board):
+    """Создание задачи проверяет приоритет так же, как его правка."""
+    board_id, cols = board
+    res = client.post(
+        "/api/tasks",
+        json={
+            "board_id": board_id,
+            "column_id": cols["Бэклог"],
+            "title": "Неверный приоритет",
+            "priority": "срочно",
+        },
+    )
+    assert res.status_code == 400
+    assert res.get_json()["error"] == "Неизвестный приоритет"
+
+    state = client.get(f"/api/state?board_id={board_id}").get_json()
+    titles = [
+        task["title"]
+        for column in state["columns"]
+        for task in column["tasks"]
+    ]
+    assert "Неверный приоритет" not in titles
+
+
 def test_task_lifecycle_events(client, board):
     board_id, cols = board
     task = client.post(
@@ -487,6 +511,100 @@ def test_task_lifecycle_events(client, board):
     # Форма шлёт себя целиком, но в ленте остаются только изменённые поля.
     assert "название" not in updated["text"]
     assert "теги" not in updated["text"]
+
+
+def test_event_failure_rolls_back_task_change(client, board):
+    """Изменение и событие — одна транзакция: сбой ленты откатывает правку."""
+    board_id, cols = board
+    task = client.post(
+        f"/api/tasks",
+        json={"board_id": board_id, "column_id": cols["Бэклог"], "title": "Атомарность"},
+    ).get_json()
+    with sqlite3.connect(server.DB_PATH) as db:
+        db.execute(
+            """
+            CREATE TRIGGER fail_project_event
+            BEFORE INSERT ON project_events
+            BEGIN
+                SELECT RAISE(ABORT, 'event write failed');
+            END
+            """
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        client.put(f"/api/tasks/{task['id']}", json={"priority": "high"})
+
+    assert client.get(f"/api/tasks/{task['id']}").get_json()["priority"] == "normal"
+    kinds = [event["kind"] for event in events_of(client, board_id)]
+    assert kinds == ["task_created"]
+
+
+def test_event_failure_rolls_back_update_and_document_changes(client, board):
+    """Сбой ленты откатывает создание и правку обновлений и документов."""
+    board_id, _ = board
+    update = client.post(
+        f"/api/boards/{board_id}/updates", json={"title": "Исходное"}
+    ).get_json()
+    doc = client.post(
+        f"/api/boards/{board_id}/documents/text",
+        json={"filename": "исходный.md", "text": "старое"},
+    ).get_json()
+    board_dir = Path(server.DOC_DIR) / str(board_id)
+    files_before = {path.name for path in board_dir.iterdir()}
+
+    with sqlite3.connect(server.DB_PATH) as db:
+        db.execute(
+            """
+            CREATE TRIGGER fail_project_event
+            BEFORE INSERT ON project_events
+            BEGIN
+                SELECT RAISE(ABORT, 'event write failed');
+            END
+            """
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        client.post(f"/api/boards/{board_id}/updates", json={"title": "Не создано"})
+    with pytest.raises(sqlite3.IntegrityError):
+        client.put(
+            f"/api/project-updates/{update['id']}", json={"title": "Не изменено"}
+        )
+
+    updates = project_of(client, board_id)["updates"]
+    assert [item["title"] for item in updates] == ["Исходное"]
+
+    with pytest.raises(sqlite3.IntegrityError):
+        upload_doc(client, board_id, "лишний.txt", "лишний".encode("utf-8"))
+    with pytest.raises(sqlite3.IntegrityError):
+        client.post(
+            f"/api/boards/{board_id}/documents/text",
+            json={"filename": "новый.md", "text": "новое"},
+        )
+
+    documents = project_of(client, board_id)["documents"]
+    assert [item["filename"] for item in documents] == ["исходный.md"]
+    assert {path.name for path in board_dir.iterdir()} == files_before
+
+    content = client.get(f"/api/project-documents/{doc['id']}/content").get_json()
+    # Время изменения файла — часть отпечатка: сбой должен вернуть и его.
+    # Пауза нужна, чтобы новая запись гарантированно сдвинула stamp.
+    import time
+    time.sleep(1.1)
+    with pytest.raises(sqlite3.IntegrityError):
+        client.put(
+            f"/api/project-documents/{doc['id']}/content",
+            json={"text": "не сохранилось", "stamp": content["stamp"]},
+        )
+
+    rolled_back = client.get(
+        f"/api/project-documents/{doc['id']}/content"
+    ).get_json()
+    assert rolled_back["text"] == "старое"
+    assert rolled_back["stamp"] == content["stamp"], (
+        "время изменения файла должно остаться прежним"
+    )
 
 
 def test_task_update_event_lists_only_real_changes(client, board):
@@ -969,3 +1087,85 @@ def test_update_endpoint_stays_quiet_on_equal_or_offline(client, monkeypatch):
     offline = client.get("/api/update").get_json()
     assert offline["available"] is False
     assert offline["current"] == server.APP_VERSION
+
+
+def test_event_failure_rolls_back_document_rename(client, board):
+    """Сбой ленты откатывает переименование документа."""
+    board_id, _ = board
+    doc = client.post(
+        f"/api/boards/{board_id}/documents/text",
+        json={"filename": "исходный.md", "text": "старое"},
+    ).get_json()
+
+    with sqlite3.connect(server.DB_PATH) as db:
+        db.execute(
+            """
+            CREATE TRIGGER fail_project_event
+            BEFORE INSERT ON project_events
+            BEGIN
+                SELECT RAISE(ABORT, 'event write failed');
+            END
+            """
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        client.put(f"/api/project-documents/{doc['id']}", json={"filename": "новое.md"})
+
+    documents = project_of(client, board_id)["documents"]
+    assert [item["filename"] for item in documents] == ["исходный.md"]
+
+
+def test_event_failure_rolls_back_document_upload(client, board):
+    """Сбой ленты откатывает загрузку документа и удаляет файл."""
+    board_id, _ = board
+    board_dir = Path(server.DOC_DIR) / str(board_id)
+    files_before = {path.name for path in board_dir.iterdir()} if board_dir.exists() else set()
+
+    with sqlite3.connect(server.DB_PATH) as db:
+        db.execute(
+            """
+            CREATE TRIGGER fail_project_event
+            BEFORE INSERT ON project_events
+            BEGIN
+                SELECT RAISE(ABORT, 'event write failed');
+            END
+            """
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        upload_doc(client, board_id, "lishniy.txt", b"lishniy")
+
+    documents = project_of(client, board_id)["documents"]
+    assert all(item["filename"] != "лишний.txt" for item in documents)
+    assert {path.name for path in board_dir.iterdir()} == files_before
+
+
+def test_event_failure_rolls_back_text_document_creation(client, board):
+    """Сбой ленты откатывает создание текстового документа и удаляет файл."""
+    board_id, _ = board
+    board_dir = Path(server.DOC_DIR) / str(board_id)
+    files_before = {path.name for path in board_dir.iterdir()} if board_dir.exists() else set()
+
+    with sqlite3.connect(server.DB_PATH) as db:
+        db.execute(
+            """
+            CREATE TRIGGER fail_project_event
+            BEFORE INSERT ON project_events
+            BEGIN
+                SELECT RAISE(ABORT, 'event write failed');
+            END
+            """
+        )
+        db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        client.post(
+            f"/api/boards/{board_id}/documents/text",
+            json={"filename": "новый.md", "text": "новое"},
+        )
+
+    documents = project_of(client, board_id)["documents"]
+    assert all(item["filename"] != "новый.md" for item in documents)
+    assert {path.name for path in board_dir.iterdir()} == files_before

@@ -356,9 +356,17 @@ PRE_MIGRATE_RETENTION = 7
 class DatabaseStartupError(RuntimeError):
     """База не прошла проверку или обновление — сервер не запускаем."""
 
-# Предел для документа, который правят в приложении. Совпадает с тем,
-# до какого размера просмотрщик вообще тянет текст в браузер.
-MAX_TEXT_DOCUMENT_BYTES = 256 * 1024
+# Правила просмотра файлов — один источник для сервера и браузера.
+# static/file-preview-rules.json читает и file-preview.js, поэтому списки
+# расширений и предел текста не могут разойтись между ними.
+with open(os.path.join(STATIC_DIR, "file-preview-rules.json"), encoding="utf-8") as _rules_file:
+    FILE_PREVIEW_RULES = json.load(_rules_file)
+MAX_TEXT_DOCUMENT_BYTES = FILE_PREVIEW_RULES["max_text_bytes"]
+FILE_PREVIEW_EXTENSIONS = {
+    extension.lower(): kind
+    for kind, extensions in FILE_PREVIEW_RULES["extensions"].items()
+    for extension in extensions
+}
 
 FIELD_LABELS = {
     "title": "название",
@@ -1015,28 +1023,18 @@ def project_update_dict(row):
     }
 
 
-# Типы, которые умеет показать встроенный просмотрщик приложения.
-# Правила те же, что у вложений задачи: картинка — в <img>, PDF — во
-# фрейме, текст — в <pre>. HTML и SVG в этот список не входят
-# намеренно: встроенные в страницу приложения, они выполнили бы свой
-# скрипт на том же origin и получили бы доступ к API.
-DOC_IMAGE_RE = re.compile(r"\.(jpg|jpeg|png|gif|webp|svg|bmp|ico)$", re.I)
-DOC_PDF_RE = re.compile(r"\.pdf$", re.I)
-DOC_TEXT_RE = re.compile(
-    r"\.(txt|md|markdown|log|csv|tsv|json|xml|ya?ml|ini|cfg|conf|toml|env|py|js|mjs|cjs|ts|tsx|jsx"
-    r"|css|html?|sh|bash|bat|cmd|ps1|sql|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|vue|gitignore|editorconfig)$",
-    re.I,
-)
-
-
+# Типы, которые умеет показать встроенный просмотрщик приложения,
+# заданы в static/file-preview-rules.json. HTML и SVG в списке есть,
+# но выполняться в странице приложения не могут: клиент показывает
+# HTML текстом (textContent), а SVG — картинкой в <img>, где скрипты
+# не запускаются. Во фрейм их не встраивают, и ?inline=1 ниже
+# разрешён только для PDF.
 def document_preview_kind(filename):
-    if DOC_IMAGE_RE.search(filename or ""):
-        return "image"
-    if DOC_PDF_RE.search(filename or ""):
-        return "pdf"
-    if DOC_TEXT_RE.search(filename or ""):
-        return "text"
-    return None
+    name = os.path.basename(filename or "")
+    stem, dot, extension = name.rpartition(".")
+    if not dot:
+        return None
+    return FILE_PREVIEW_EXTENSIONS.get(extension.lower())
 
 
 def project_document_dict(row):
@@ -2857,19 +2855,25 @@ def upload_project_document(board_id):
 
     ext = os.path.splitext(original_name)[1]
     stored_name = f"{uuid.uuid4().hex}{ext}"
-    file.save(os.path.join(document_dir(board_id), stored_name))
-    size = os.path.getsize(os.path.join(document_dir(board_id), stored_name))
+    path = os.path.join(document_dir(board_id), stored_name)
+    file.save(path)
+    size = os.path.getsize(path)
 
     ts = now_iso()
-    cur = db.execute(
-        """INSERT INTO project_documents (board_id, filename, stored_name, size_bytes, created_at, updated_at)
-           VALUES (?,?,?,?,?,?)""",
-        (board_id, original_name, stored_name, size, ts, ts),
-    )
-    db.commit()
-    row = db.execute("SELECT * FROM project_documents WHERE id=?", (cur.lastrowid,)).fetchone()
-    log_event(board_id, "doc_added", f"Документ «{original_name}» загружен")
-    db.commit()
+    try:
+        cur = db.execute(
+            """INSERT INTO project_documents (board_id, filename, stored_name, size_bytes, created_at, updated_at)
+               VALUES (?,?,?,?,?,?)""",
+            (board_id, original_name, stored_name, size, ts, ts),
+        )
+        row = db.execute("SELECT * FROM project_documents WHERE id=?", (cur.lastrowid,)).fetchone()
+        log_event(board_id, "doc_added", f"Документ «{original_name}» загружен", db=db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        if os.path.exists(path):
+            os.remove(path)
+        raise
     return jsonify(project_document_dict(row)), 201
 
 
@@ -2912,15 +2916,20 @@ def create_project_text_document(board_id):
         fh.write(body)
 
     ts = now_iso()
-    cur = db.execute(
-        """INSERT INTO project_documents (board_id, filename, stored_name, size_bytes, created_at, updated_at)
-           VALUES (?,?,?,?,?,?)""",
-        (board_id, filename, stored_name, os.path.getsize(path), ts, ts),
-    )
-    db.commit()
-    row = db.execute("SELECT * FROM project_documents WHERE id=?", (cur.lastrowid,)).fetchone()
-    log_event(board_id, "doc_added", f"Документ «{filename}» создан")
-    db.commit()
+    try:
+        cur = db.execute(
+            """INSERT INTO project_documents (board_id, filename, stored_name, size_bytes, created_at, updated_at)
+               VALUES (?,?,?,?,?,?)""",
+            (board_id, filename, stored_name, os.path.getsize(path), ts, ts),
+        )
+        row = db.execute("SELECT * FROM project_documents WHERE id=?", (cur.lastrowid,)).fetchone()
+        log_event(board_id, "doc_added", f"Документ «{filename}» создан", db=db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        if os.path.exists(path):
+            os.remove(path)
+        raise
     return jsonify(project_document_dict(row)), 201
 
 
@@ -2967,16 +2976,29 @@ def write_project_document_content(doc_id):
         # Файл трогали мимо приложения — молча перезаписать его нельзя.
         return jsonify({"error": "Файл изменился на диске — откройте его заново"}), 409
 
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        previous_body = fh.read()
+    previous_stat = os.stat(path)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(body)
     db = get_db()
-    db.execute(
-        "UPDATE project_documents SET size_bytes=?, updated_at=? WHERE id=?",
-        (os.path.getsize(path), now_iso(), doc_id),
-    )
-    db.commit()
-    log_event(row["board_id"], "doc_edited", f"Документ «{row['filename']}» изменён")
-    db.commit()
+    try:
+        db.execute(
+            "UPDATE project_documents SET size_bytes=?, updated_at=? WHERE id=?",
+            (os.path.getsize(path), now_iso(), doc_id),
+        )
+        log_event(row["board_id"], "doc_edited", f"Документ «{row['filename']}» изменён", db=db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(previous_body)
+        # Текст вернули, но запись уже сдвинула время изменения файла.
+        # Отпечаток (stamp) изменился бы, и открытый снаружи документ
+        # считался бы чужим, а в списке появилось бы новое время —
+        # возвращаем и время файла, а не только текст.
+        os.utime(path, ns=(previous_stat.st_atime_ns, previous_stat.st_mtime_ns))
+        raise
     row = db.execute("SELECT * FROM project_documents WHERE id=?", (doc_id,)).fetchone()
     return jsonify(project_document_dict(row))
 

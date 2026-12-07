@@ -2,28 +2,39 @@
 // Просмотр файлов в приложении: один просмотрщик на вложения
 // задач и документы проекта.
 //
-// Правила те же, что были у вложений: картинка — в <img>, PDF —
-// во фрейме, текст — в <pre>. HTML и SVG в список не входят
-// намеренно: встроенные в страницу приложения, они выполнили бы
-// свой скрипт на том же origin и получили бы доступ к API.
+// Картинка открывается в <img>, PDF — во фрейме, текст — в <pre>.
+// HTML и SVG в списке есть, но в странице приложения не выполняются:
+// HTML показывается текстом в <pre> через textContent — разметка не
+// разбирается, теги остаются символами; SVG рисуется в <img>, где
+// скрипты не запускаются, а картинка не видит DOM, куки и API
+// приложения. Встраивать их через iframe/blob нельзя: там они
+// выполнили бы свой скрипт на том же origin. Фрейм здесь только для
+// PDF, и ?inline=1 сервер разрешает тоже только для PDF.
 // ==========================================================
 
+import previewRules from "../../file-preview-rules.json" with { type: "json" };
 import { byId } from "./dom.js";
 import { openOverlay, closeOverlay } from "./modal.js";
 import { showToast } from "./toast.js";
 
-const IMAGE_PREVIEW_RE = /\.(jpg|jpeg|png|gif|webp|svg|bmp|ico)$/i;
-const PDF_PREVIEW_RE = /\.pdf$/i;
-const TEXT_PREVIEW_RE = /\.(txt|md|markdown|log|csv|tsv|json|xml|ya?ml|ini|cfg|conf|toml|env|py|js|mjs|cjs|ts|tsx|jsx|css|html?|sh|bash|bat|cmd|ps1|sql|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|vue|gitignore|editorconfig)$/i;
-// Текст больше этого размера не тянем в браузер — предлагаем скачать файл.
-const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
+// Единственный список правил — static/file-preview-rules.json. Его же
+// читает server.py, поэтому сервер и просмотрщик не могут разойтись.
+const MAX_TEXT_PREVIEW_BYTES = previewRules.max_text_bytes;
+const PREVIEW_EXTENSIONS = new Map(
+  Object.entries(previewRules.extensions).flatMap(([kind, extensions]) =>
+    extensions.map((extension) => [extension, kind]),
+  ),
+);
+
+function fileExtension(filename) {
+  const base = String(filename || "").split(/[\\/]/).pop();
+  const dot = base.lastIndexOf(".");
+  return dot < 0 ? "" : base.slice(dot + 1).toLowerCase();
+}
 
 // Какой просмотрщик умеет показать такой файл: image | pdf | text | null
 export function previewKind(filename) {
-  if (IMAGE_PREVIEW_RE.test(filename)) return "image";
-  if (PDF_PREVIEW_RE.test(filename)) return "pdf";
-  if (TEXT_PREVIEW_RE.test(filename)) return "text";
-  return null;
+  return PREVIEW_EXTENSIONS.get(fileExtension(filename)) || null;
 }
 
 export function isLightboxOpen() {
@@ -39,11 +50,13 @@ function resetLightboxMedia() {
   image.removeAttribute("src");
   frame.removeAttribute("src");
   text.textContent = "";
+  text.style.height = "";
   image.hidden = true;
   frame.hidden = true;
   text.hidden = true;
   const editor = byId("lightbox-editor");
   editor.value = "";
+  editor.style.height = "";
   editor.hidden = true;
   byId("lightbox-edit").hidden = true;
   byId("lightbox-edit-actions").hidden = true;
@@ -122,6 +135,9 @@ async function enterEditMode() {
     // Правка всегда стартует от того, что лежит на диске сейчас: заодно
     // вызывающий запомнит отпечаток файла, по которому потом проверит сохранение.
     const fresh = await activeEditor.load();
+    const previewHeight = `${text.getBoundingClientRect().height}px`;
+    text.style.height = previewHeight;
+    editor.style.height = previewHeight;
     editor.value = typeof fresh === "string" ? fresh : text.textContent;
     text.hidden = true;
     editor.hidden = false;

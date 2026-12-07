@@ -359,12 +359,21 @@
       <div class="project-pane-head">
         <h4>Документы</h4>
         <div class="pane-head-actions">
-          <button id="docs-new-open" class="btn-secondary" type="button">+ создать</button>
+          <button id="docs-add-open" class="btn-secondary" type="button"
+                  aria-expanded="false" aria-controls="docs-add-options">+ Добавить документ</button>
         </div>
+      </div>
+      <div id="docs-add-options" class="docs-add-options" role="group"
+           aria-label="Способ добавления документа" hidden>
+        <button id="docs-new-open" class="btn-secondary" type="button">Создать заметку</button>
+        <label class="upload-btn project-upload">
+          Загрузить файл
+          <input id="docs-file-input" type="file" multiple hidden>
+        </label>
       </div>
       <form id="docs-new-form" class="docs-new-form" hidden>
         <label class="docs-new-field">
-          <span>Название документа</span>
+          <span>Название заметки</span>
           <input id="docs-new-name" type="text" maxlength="120" placeholder="Например: протокол" autocomplete="off" required>
         </label>
         <label class="docs-new-field">
@@ -373,14 +382,10 @@
         </label>
         <div class="docs-new-actions">
           <button type="button" id="docs-new-cancel" class="btn-secondary">Отмена</button>
-          <button type="submit" id="docs-new-submit" class="btn-primary">Создать</button>
+          <button type="submit" id="docs-new-submit" class="btn-primary">Создать заметку</button>
         </div>
         <p class="hint-text docs-new-hint">Создаётся файл Markdown (.md), который можно открыть и редактировать в QuestLog.</p>
       </form>
-      <label class="upload-btn project-upload">
-        + загрузить файл
-        <input id="docs-file-input" type="file" multiple hidden>
-      </label>
       <p id="docs-drop-hint" class="attachment-drop-hint hint-text">Отпустите файлы, чтобы загрузить их в документацию проекта</p>
       <p id="docs-status" class="hint-text project-status" hidden></p>
       <div id="docs-list" class="docs-list"></div>

@@ -1878,7 +1878,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   border-radius: var(--radius-sm);
   background: transparent;
   border: var(--border-width) solid transparent;
-  color: var(--text-faint);
+  color: var(--on-accent);
   cursor: pointer;
   font-size: 16px;
   display: flex;
@@ -1887,9 +1887,9 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .lightbox-close:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--surface-sunken);
+  color: var(--on-accent);
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.1);
 }
 .lightbox-close .icon { width: 14px; height: 14px; }
 
@@ -1905,13 +1905,23 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  color: var(--text-muted);
+  color: var(--on-accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .lightbox-head .btn-secondary,
 .lightbox-head .btn-primary { flex: 0 0 auto; padding: 5px 10px; font-size: 12px; }
+.lightbox-head .btn-secondary {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--on-accent);
+}
+.lightbox-head .btn-secondary:hover {
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--on-accent);
+  box-shadow: none;
+}
 /* Кнопки лайтбокса носят классы btn-*, а те задают display — и он перебивает
    браузерное [hidden] { display: none }. Из-за этого «Править» и блок
    «Отмена/Сохранить» оставались видны там, где их быть не должно
@@ -1931,6 +1941,7 @@ html:not([data-theme="poster"]) [data-header-accent] .modal-close:hover {
   box-sizing: border-box;
   width: 80vw;
   max-height: 78vh;
+  min-height: 180px;
   overflow: auto;
   margin: 0;
   padding: 12px 14px;
@@ -2853,11 +2864,10 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 .lightbox-edit-actions { display: flex; align-items: center; gap: 6px; }
 .lightbox-edit-actions[hidden] { display: none; }
 .lightbox-editor {
-  width: 100%;
-  /* Высота как у блока чтения, иначе при переключении «прочитать/править»
-     лайтбокс прыгает. */
-  height: 78vh;
-  min-height: 300px;
+  box-sizing: border-box;
+  width: 80vw;
+  min-height: 180px;
+  max-height: 78vh;
   padding: 12px 14px;
   background: var(--surface);
   color: var(--text);
@@ -2866,7 +2876,7 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   font-family: var(--font);
   font-size: 12.5px;
   line-height: 1.55;
-  resize: vertical;
+  resize: none;
   white-space: pre;
   overflow-wrap: normal;
   overflow-x: auto;
@@ -2910,10 +2920,14 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   .lightbox-text,
   .lightbox-editor { width: 100%; max-width: 100%; }
   .lightbox-frame { height: min(68dvh, 620px); }
-  .lightbox-text { max-height: calc(100dvh - 120px); }
-  .lightbox-editor {
-    height: clamp(120px, calc(100dvh - 190px), 620px);
+  .lightbox-text {
+    max-height: calc(100dvh - 120px);
     min-height: 120px;
+    padding: 10px;
+  }
+  .lightbox-editor {
+    min-height: 120px;
+    max-height: calc(100dvh - 120px);
     padding: 10px;
     font-size: 14px;
     resize: none;
@@ -3164,6 +3178,22 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 /* --- Документы --- */
 .project-upload { display: block; text-align: center; }
 .project-upload.disabled { opacity: 0.5; pointer-events: none; }
+.docs-add-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.docs-add-options[hidden] { display: none; }
+.docs-add-options > button,
+.docs-add-options > .upload-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
 .project-status { margin: 0; color: var(--accent); }
 
 .docs-list { display: flex; flex-direction: column; gap: 6px; }

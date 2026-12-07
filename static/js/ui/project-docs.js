@@ -374,7 +374,7 @@ export function renderProjectDocs(pane, context) {
     list.innerHTML = `
       <div class="project-empty">
         <p>Документов пока нет.</p>
-        <p class="hint-text">Загрузите файлы проекта — схемы, сметы, договоры. Они хранятся в папке этой доски и не привязаны к задачам.</p>
+        <p class="hint-text">Создайте заметку или загрузите файл проекта — например, схему, смету или договор. Документы хранятся в папке этой доски и не привязаны к задачам.</p>
       </div>`;
     return;
   }
@@ -402,29 +402,39 @@ export function bindProjectDocs() {
     else if (action === "delete") deleteDocument(doc);
   });
   const input = byId("docs-file-input");
+  const addOpen = byId("docs-add-open");
+  const addOptions = byId("docs-add-options");
+  const closeAddOptions = () => {
+    addOptions.hidden = true;
+    addOpen.setAttribute("aria-expanded", "false");
+  };
+  addOpen.addEventListener("click", () => {
+    addOptions.hidden = !addOptions.hidden;
+    addOpen.setAttribute("aria-expanded", String(!addOptions.hidden));
+  });
   input.addEventListener("change", (e) => {
     const files = Array.from(e.target.files);
     e.target.value = ""; // чтобы повторный выбор того же файла сработал
+    closeAddOptions();
     uploadFiles(files);
   });
 
-  // Создание документа на месте: обновления в проекте пишутся здесь же,
-  // а из документов раньше можно было только загрузить готовый файл.
+  // Текстовую заметку можно создать здесь, а обычные документы — загрузить
+  // файлом из того же действия «Добавить документ».
   const newForm = byId("docs-new-form");
   const newName = byId("docs-new-name");
   const newContent = byId("docs-new-content");
   const newOpen = byId("docs-new-open");
-  // Пока форма открыта, кнопка «+ создать» рядом не нужна — в форме есть
-  // своя «Создать». Иначе два рядом стоящих начала работы обоих сбивают.
   const closeNewForm = () => {
     newForm.hidden = true;
-    newOpen.hidden = false;
+    addOpen.hidden = false;
     newName.value = "";
     newContent.value = "";
   };
   newOpen.addEventListener("click", () => {
+    closeAddOptions();
     newForm.hidden = false;
-    newOpen.hidden = true;
+    addOpen.hidden = true;
     newName.focus();
   });
   // Escape закрывает форму и возвращает фокус на кнопку, её открывшую.
@@ -435,7 +445,7 @@ export function bindProjectDocs() {
     e.preventDefault();
     e.stopPropagation();
     closeNewForm();
-    newOpen.focus();
+    addOpen.focus();
   });
   byId("docs-new-cancel").addEventListener("click", closeNewForm);
   newForm.addEventListener("submit", async (e) => {
