@@ -6,7 +6,7 @@ export function bindMobileShell() {
   const panel = byId("mobile-tools-panel");
   const backdrop = byId("mobile-tools-backdrop");
   const actions = byId("footer-actions");
-  const secondaryControls = ["new-board-btn", "bulk-move-btn"].map(id => {
+  const secondaryControls = ["bulk-move-btn"].map(id => {
     const element = byId(id);
     const placeholder = document.createComment(`mobile location for ${id}`);
     element.before(placeholder);

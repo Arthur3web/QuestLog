@@ -85,7 +85,7 @@
           Само меню лежит в конце <body>: внутри шапки его перекрывали
           колонки доски. -->
      <button id="board-switch-btn" class="icon-btn" title="Переключить доску"
-             aria-label="Переключить доску" aria-haspopup="listbox" aria-expanded="false"
+             aria-label="Переключить доску" aria-haspopup="dialog" aria-expanded="false"
              aria-controls="board-menu"><span data-icon="boards"></span></button>
 
      <!-- Название только обозначает текущую доску. Информация о проекте
@@ -97,7 +97,6 @@
        <span data-icon="projectInfo" aria-hidden="true"></span>
      </button>
 
-     <button id="new-board-btn" class="icon-btn" title="Новая доска" aria-label="Создать доску">+ доска</button>
      <!-- Перенос — операция над досками, поэтому стоит рядом с ними,
           а не среди действий над задачами справа. -->
      <button id="bulk-move-btn" class="icon-btn" title="Массовый перенос задач по тегу" aria-label="Массовый перенос задач по тегу"><span data-icon="move"></span><span class="bulk-move-label">Перенос</span></button>
@@ -264,7 +263,7 @@
         <button id="project-desc-save" class="btn-primary" disabled>Сохранить описание</button>
       </div>
 
-      <div class="project-block">
+      <div id="project-public-access" class="project-block">
         <span class="project-field-label">Доступ к документации</span>
         <div class="project-access" role="radiogroup" aria-label="Доступ к документации">
           <label class="project-access-option">
@@ -277,7 +276,7 @@
           </label>
         </div>
         <p class="hint-text">Публичная ссылка открывает документацию любому, у кого она есть, и её нельзя отозвать отдельно — только выключить доступ всему проекту.</p>
-        <p id="project-access-note" class="hint-text" hidden>Включать и выключать ссылку может только администратор.</p>
+        <p id="project-access-note" class="hint-text" hidden>Публичную ссылку может включать владелец доски или администратор.</p>
         <div id="project-share" class="project-share" hidden>
           <input id="project-share-url" type="text" readonly spellcheck="false">
           <button id="project-share-copy" class="btn-secondary" title="Скопировать ссылку">Копировать</button>
@@ -289,6 +288,31 @@
         <p class="hint-text">Одно действие: архив со всем, что известно о проекте — страница отчёта, обновления, лента событий и документы. Открывается без QuestLog и печатается в PDF.</p>
         <a id="project-dossier-open" class="btn-primary project-dossier-btn" href="#" download>Отдать досье</a>
         <a id="project-report-open" class="project-inline-link project-dossier-link" href="#" target="_blank" rel="noopener">открыть отчёт в браузере</a>
+      </div>
+
+      <div id="project-board-admin" class="project-block project-board-admin" hidden>
+        <span class="project-field-label">Управление доской</span>
+        <p class="hint-text">Архивирование скроет доску из активного списка. Задачи и документы сохранятся; восстановить доску можно в меню выбора.</p>
+        <button id="project-board-archive" class="btn-secondary" type="button">Архивировать доску</button>
+        <p id="project-board-archive-note" class="hint-text" hidden>Нельзя архивировать последнюю активную доску.</p>
+      </div>
+
+      <div id="project-board-access" class="project-block project-board-access" hidden>
+        <span class="project-field-label">Доступ к доске</span>
+        <p id="project-board-access-summary" class="hint-text"></p>
+        <div id="project-invite-controls" hidden>
+          <div class="project-invite-actions">
+            <button id="project-invite-create" class="btn-secondary" type="button">Создать ссылку-приглашение</button>
+            <button id="project-invite-revoke" class="btn-secondary" type="button" hidden>Отозвать ссылку</button>
+          </div>
+          <p id="project-invite-status" class="hint-text"></p>
+          <p class="hint-text">Ссылка многоразовая и действует 7 дней. Любой пользователь с подтверждённым аккаунтом, открывший её на этом компьютере после входа, получит доступ к доске. Администратор сможет управлять доской, а Супер админ сохраняет системный доступ. Храните ссылку как ключ доступа.</p>
+          <div id="project-invite-url-wrap" class="project-share" hidden>
+            <input id="project-invite-url" type="text" readonly spellcheck="false" aria-label="Ссылка-приглашение">
+            <button id="project-invite-copy" class="btn-secondary" type="button" title="Скопировать приглашение">Копировать</button>
+          </div>
+        </div>
+        <ul id="project-board-members" class="project-board-members"></ul>
       </div>
 
       <p class="hint-text">Доска остаётся чистой: описание, обновления и документы живут здесь, а задачи — в колонках.</p>
@@ -844,7 +868,32 @@
 
 <!-- Список досок. Лежит вне шапки: внутри .topbar его перекрывал
      контент доски, несмотря на z-index. Позиция считается из JS. -->
-<ul id="board-menu" class="board-menu hidden" role="listbox" aria-label="Выбрать доску"></ul>
+<div id="board-menu" class="board-menu hidden">
+  <section class="board-menu-panel" role="dialog" aria-labelledby="board-menu-title">
+    <header class="board-menu-header">
+      <div class="board-menu-title-row">
+        <strong id="board-menu-title">Доски</strong>
+        <button id="board-menu-close" class="board-menu-close" type="button" aria-label="Закрыть список досок">×</button>
+      </div>
+      <input id="board-menu-search" type="search" autocomplete="off"
+             placeholder="Найти доску…" aria-label="Поиск досок">
+    </header>
+    <div class="board-menu-scroll">
+      <ul id="board-menu-list" class="board-menu-list" aria-label="Активные доски"></ul>
+      <p id="board-menu-empty" class="board-menu-empty" hidden></p>
+      <section id="board-menu-archive-section" class="board-menu-archive" hidden>
+        <button id="board-menu-archive-toggle" class="board-menu-archive-toggle"
+                type="button" aria-expanded="false" aria-controls="board-menu-archived-list">
+          Архивированные
+        </button>
+        <ul id="board-menu-archived-list" class="board-menu-list" aria-label="Архивированные доски" hidden></ul>
+      </section>
+    </div>
+    <footer class="board-menu-footer">
+      <button id="board-menu-create" class="board-menu-create" type="button">+ Создать доску</button>
+    </footer>
+  </section>
+</div>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 

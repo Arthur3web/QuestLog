@@ -110,11 +110,31 @@ export function hideModal(id) {
 // Promise-based confirm dialog (no native window.confirm)
 export function confirmDialog(
   message,
-  { title = "Подтверждение", okLabel = "Удалить", danger = true, deleteAction = true } = {},
+  {
+    title = "Подтверждение",
+    okLabel = "Удалить",
+    danger = true,
+    deleteAction = true,
+    emphasize = "",
+  } = {},
 ) {
   return new Promise((resolve) => {
     byId("confirm-title").textContent = title;
-    byId("confirm-text").textContent = message;
+    const messageElement = byId("confirm-text");
+    const emphasisStart = emphasize ? message.indexOf(emphasize) : -1;
+    if (emphasisStart === -1) {
+      messageElement.textContent = message;
+    } else {
+      const emphasisEnd = emphasisStart + emphasize.length;
+      const strong = document.createElement("strong");
+      strong.textContent = emphasize;
+      messageElement.textContent = "";
+      messageElement.append(
+        document.createTextNode(message.slice(0, emphasisStart)),
+        strong,
+        document.createTextNode(message.slice(emphasisEnd)),
+      );
+    }
     const ok = byId("confirm-ok");
     ok.textContent = okLabel;
     // Корзина уместна только у удаления; «Восстановить» и «Отменить

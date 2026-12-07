@@ -63,7 +63,15 @@ export function isPersonal() {
 }
 
 export function isAdmin() {
-  return Boolean(currentUser && currentUser.role === "admin");
+  return Boolean(currentUser && ["admin", "superadmin"].includes(currentUser.role));
+}
+
+export function isSuperAdmin() {
+  return Boolean(currentUser && currentUser.role === "superadmin");
+}
+
+export function canManageBoard(board) {
+  return Boolean(board && board.can_manage);
 }
 
 export function setOpenTask(taskId, snapshot) {

@@ -437,6 +437,15 @@ def migrate_db(conn):
     _ensure_column(conn, "boards", "description", "description TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "boards", "docs_public", "docs_public INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "boards", "public_token", "public_token TEXT")
+    _ensure_column(conn, "boards", "archived_at", "archived_at TEXT")
+    _ensure_column(
+        conn, "boards", "owner_id",
+        "owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
+    )
+    _ensure_column(
+        conn, "boards", "visibility",
+        "visibility TEXT NOT NULL DEFAULT 'shared' CHECK (visibility IN ('shared', 'private'))",
+    )
     _ensure_column(conn, "tasks", "recurrence", "recurrence TEXT NOT NULL DEFAULT 'none'")
     _ensure_column(conn, "tasks", "recurrence_day", "recurrence_day INTEGER")
     conn.executescript(
@@ -485,6 +494,25 @@ def migrate_db(conn):
             expires_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+        CREATE TABLE IF NOT EXISTS board_memberships (
+            board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (board_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_board_memberships_user
+            ON board_memberships(user_id, board_id);
+        CREATE TABLE IF NOT EXISTS board_invites (
+            token_hash TEXT PRIMARY KEY,
+            board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            revoked_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_board_invites_board
+            ON board_invites(board_id, expires_at);
         """
     )
 
@@ -791,6 +819,8 @@ def project_dict(row):
         "docs_public": bool(row["docs_public"]),
         "public_token": row["public_token"],
         "created_at": row["created_at"],
+        "owner_id": row["owner_id"],
+        "visibility": row["visibility"],
     }
 
 
@@ -1155,6 +1185,233 @@ def current_user():
             user = row
     request.environ["questlog.user"] = user
     return user
+
+
+def board_access(board_id, user=None, db=None):
+    """Return whether the signed-in user can see this board."""
+    user = user if user is not None else current_user()
+    if user is None:
+        return False
+    db = db or get_db()
+    board = db.execute(
+        "SELECT id, owner_id, visibility, archived_at FROM boards WHERE id=?",
+        (board_id,),
+    ).fetchone()
+    if not board:
+        return False
+    if user["role"] == "superadmin":
+        return True
+    if board["archived_at"] and not board_manager(board_id, user=user, db=db):
+        return False
+    if board["visibility"] == "shared" or board["owner_id"] == user["id"]:
+        return True
+    return db.execute(
+        "SELECT 1 FROM board_memberships WHERE board_id=? AND user_id=?",
+        (board_id, user["id"]),
+    ).fetchone() is not None
+
+
+def board_manager(board_id, user=None, db=None):
+    """The owner, an admin with board access, or a super admin can manage it."""
+    user = user if user is not None else current_user()
+    if user is None:
+        return False
+    if user["role"] == "superadmin":
+        return True
+    db = db or get_db()
+    board = db.execute(
+        "SELECT owner_id, visibility FROM boards WHERE id=?", (board_id,)
+    ).fetchone()
+    if not board:
+        return False
+    if board["owner_id"] == user["id"]:
+        return True
+    if user["role"] != "admin":
+        return False
+    if board["visibility"] == "shared":
+        return True
+    return db.execute(
+        "SELECT 1 FROM board_memberships WHERE board_id=? AND user_id=?",
+        (board_id, user["id"]),
+    ).fetchone() is not None
+
+
+def accessible_board_rows(user=None, db=None):
+    user = user if user is not None else current_user()
+    db = db or get_db()
+    if user and user["role"] == "superadmin":
+        return db.execute(
+            "SELECT id, name, archived_at, owner_id, visibility FROM boards ORDER BY id"
+        ).fetchall()
+    return db.execute(
+        """SELECT DISTINCT b.id, b.name, b.archived_at, b.owner_id, b.visibility
+             FROM boards b
+             LEFT JOIN board_memberships m
+                    ON m.board_id=b.id AND m.user_id=?
+            WHERE b.visibility='shared' OR b.owner_id=? OR m.user_id=?
+            ORDER BY b.id""",
+        (user["id"], user["id"], user["id"]),
+    ).fetchall() if user else []
+
+
+def board_users(board_id, user=None, db=None):
+    """Approved assignees visible to this board's members."""
+    user = user if user is not None else current_user()
+    db = db or get_db()
+    board = db.execute(
+        "SELECT visibility, owner_id FROM boards WHERE id=?", (board_id,)
+    ).fetchone()
+    if not board:
+        return []
+    if board["visibility"] == "shared":
+        return db.execute(
+            """SELECT * FROM users
+                WHERE approved_at IS NOT NULL AND is_active=1
+                ORDER BY id"""
+        ).fetchall()
+    return db.execute(
+        """SELECT DISTINCT u.*
+             FROM users u
+             LEFT JOIN board_memberships m
+                    ON m.user_id=u.id AND m.board_id=?
+            WHERE u.approved_at IS NOT NULL AND u.is_active=1
+              AND (u.id=? OR u.id=? OR m.user_id IS NOT NULL)
+            ORDER BY u.id""",
+        (board_id, board["owner_id"], user["id"] if user else None),
+    ).fetchall()
+
+
+def _board_for_resource(db, key, value):
+    tables = {
+        "task_id": ("tasks", "id"),
+        "blocker_task_id": ("tasks", "id"),
+        "col_id": ("columns", "id"),
+        "update_id": ("project_updates", "id"),
+        "doc_id": ("project_documents", "id"),
+        "template_id": ("task_templates", "id"),
+    }
+    if key in tables:
+        table, id_column = tables[key]
+        row = db.execute(
+            f"SELECT board_id FROM {table} WHERE {id_column}=?", (value,)
+        ).fetchone()
+        return row["board_id"] if row else None
+    related_queries = {
+        "comment_id": "SELECT t.board_id FROM comments c JOIN tasks t ON t.id=c.task_id WHERE c.id=?",
+        "att_id": "SELECT t.board_id FROM attachments a JOIN tasks t ON t.id=a.task_id WHERE a.id=?",
+        "subtask_id": "SELECT t.board_id FROM subtasks s JOIN tasks t ON t.id=s.task_id WHERE s.id=?",
+        "entry_id": "SELECT t.board_id FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE e.id=?",
+    }
+    query = related_queries.get(key)
+    if query:
+        row = db.execute(query, (value,)).fetchone()
+        return row["board_id"] if row else None
+    return None
+
+
+@app.before_request
+def enforce_board_access():
+    """Fail closed for board APIs unless the request resolves to an accessible board."""
+    if not request.path.startswith("/api/"):
+        return None
+
+    endpoint = request.endpoint
+    non_board_endpoints = {
+        "health", "check_update", "auth_status", "register_account",
+        "login_account", "logout_account", "change_own_password",
+        "list_boards", "create_board",
+        "get_my_day", "list_users", "accept_board_invite",
+        "download_backup", "list_automatic_backups", "restore_backup_api",
+        "admin_list_users", "admin_create_user", "admin_approve_user",
+        "admin_update_user", "admin_reset_password", "admin_delete_user",
+        "admin_transfer_superadmin", "admin_list_security_events",
+    }
+    if endpoint in non_board_endpoints:
+        return None
+
+    db = get_db()
+    values = request.view_args or {}
+    board_ids = set()
+    if values.get("board_id") is not None:
+        board_ids.add(values["board_id"])
+    for key in (
+        "task_id", "col_id", "update_id", "doc_id", "template_id",
+        "comment_id", "att_id", "subtask_id", "entry_id", "blocker_task_id",
+    ):
+        if values.get(key) is not None:
+            board_id = _board_for_resource(db, key, values[key])
+            if board_id is None:
+                if key == "task_id" and endpoint == "delete_task":
+                    return None
+                return jsonify({"error": "Ресурс не найден"}), 404
+            board_ids.add(board_id)
+
+    if endpoint == "get_state":
+        board_id = request.args.get("board_id", type=int)
+        if board_id is None:
+            boards_for_user = [
+                row for row in accessible_board_rows(db=db)
+                if row["archived_at"] is None or board_manager(row["id"], db=db)
+            ]
+            board_id = boards_for_user[0]["id"] if boards_for_user else None
+        if board_id is not None:
+            board_ids.add(board_id)
+            request.environ["questlog.board_id"] = board_id
+        else:
+            return None
+    elif endpoint in ("create_column", "create_task"):
+        body = json_body()
+        if body.get("board_id") is not None:
+            board_ids.add(body["board_id"])
+        else:
+            return None
+    elif endpoint == "move_task":
+        body = json_body()
+        if body.get("column_id") is not None:
+            target_board = _board_for_resource(db, "col_id", body["column_id"])
+            if target_board is None:
+                return jsonify({"error": "Колонка не найдена"}), 404
+            board_ids.add(target_board)
+    elif endpoint == "add_task_dependency":
+        body = json_body()
+        if body.get("blocker_task_id") is not None:
+            blocker_board = _board_for_resource(db, "task_id", body["blocker_task_id"])
+            if blocker_board is None:
+                return jsonify({"error": "Задача не найдена"}), 404
+            board_ids.add(blocker_board)
+    elif endpoint == "bulk_move_tasks":
+        body = json_body()
+        for key in ("source_board_id", "target_board_id"):
+            if body.get(key) is not None:
+                board_ids.add(body[key])
+        if body.get("target_column_id") is not None:
+            target_board = _board_for_resource(db, "col_id", body["target_column_id"])
+            if target_board is None:
+                return jsonify({"error": "Колонка не найдена"}), 404
+            board_ids.add(target_board)
+        if not board_ids:
+            return None
+
+    if not board_ids:
+        return jsonify({"error": "Доступ к ресурсу запрещён"}), 404
+    user = current_user()
+    if not all(board_access(board_id, user=user, db=db) for board_id in board_ids):
+        return jsonify({"error": "Доска не найдена"}), 404
+    return None
+
+
+def board_manager_required(view):
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return jsonify({"error": "Требуется вход"}), 401
+        board_id = kwargs.get("board_id")
+        if board_id is None or not board_manager(board_id, user=user):
+            return jsonify({"error": "Управлять доской может только её владелец или администратор"}), 403
+        return view(*args, **kwargs)
+
+    return wrapper
 
 
 def _open_session(user_id):
@@ -1622,8 +1879,51 @@ def restore_backup_api():
 @app.route("/api/boards", methods=["GET"])
 def list_boards():
     db = get_db()
-    rows = db.execute("SELECT * FROM boards ORDER BY id").fetchall()
-    return jsonify([{"id": r["id"], "name": r["name"]} for r in rows])
+    user = current_user()
+    rows = accessible_board_rows(user=user, db=db)
+    return jsonify(
+        [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "archived": bool(row["archived_at"]),
+                "can_manage": board_manager(row["id"], user=user, db=db),
+            }
+            for row in rows
+            if not row["archived_at"] or board_manager(row["id"], user=user, db=db)
+        ]
+    )
+
+
+@app.route("/api/boards/<int:board_id>/archive", methods=["PUT"])
+@board_manager_required
+def set_board_archived(board_id):
+    data = request.get_json(force=True)
+    archived = data.get("archived")
+    if not isinstance(archived, bool):
+        return jsonify({"error": "Архивный статус должен быть true или false"}), 400
+
+    db = get_db()
+    board = db.execute(
+        "SELECT id, name, archived_at FROM boards WHERE id=?", (board_id,)
+    ).fetchone()
+    if not board:
+        return jsonify({"error": "Доска не найдена"}), 404
+
+    if archived and not board["archived_at"]:
+        active_count = sum(
+            row["archived_at"] is None
+            for row in accessible_board_rows(user=current_user(), db=db)
+        )
+        if active_count <= 1:
+            return jsonify({"error": "Нельзя архивировать последнюю активную доску"}), 400
+        archived_at = now_iso()
+    else:
+        archived_at = board["archived_at"] if archived else None
+
+    db.execute("UPDATE boards SET archived_at=? WHERE id=?", (archived_at, board_id))
+    db.commit()
+    return jsonify({"id": board_id, "name": board["name"], "archived": archived})
 
 
 @app.route("/api/boards", methods=["POST"])
@@ -1633,7 +1933,12 @@ def create_board():
     if not name:
         return jsonify({"error": "Название доски обязательно"}), 400
     db = get_db()
-    cur = db.execute("INSERT INTO boards (name, created_at) VALUES (?,?)", (name, now_iso()))
+    user = current_user()
+    cur = db.execute(
+        """INSERT INTO boards (name, created_at, owner_id, visibility)
+           VALUES (?,?,?,'private')""",
+        (name, now_iso(), user["id"]),
+    )
     board_id = cur.lastrowid
     for i, cname in enumerate(DEFAULT_COLUMNS):
         db.execute(
@@ -1641,8 +1946,9 @@ def create_board():
             (board_id, cname, i, 1 if cname in ("Done", "Cancelled") else 0),
         )
     db.commit()
-    return jsonify({"id": board_id, "name": name}), 201
+    return jsonify({"id": board_id, "name": name, "archived": False, "can_manage": True}), 201
 @app.route("/api/boards/<int:board_id>", methods=["PUT"])
+@board_manager_required
 def rename_board(board_id):
     """Переименование доски и правка описания проекта.
 
@@ -1671,7 +1977,6 @@ def rename_board(board_id):
 
     set_clause = ", ".join(f"{k}=?" for k in fields)
     db.execute(f"UPDATE boards SET {set_clause} WHERE id=?", (*fields.values(), board_id))
-    db.commit()
     if "name" in fields:
         log_event(board_id, "project_renamed", f"Проект переименован в «{fields['name']}»", db=db)
     if "description" in fields and fields["description"]:
@@ -1679,6 +1984,144 @@ def rename_board(board_id):
     db.commit()
     row = db.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
     return jsonify(project_dict(row))
+
+
+@app.route("/api/boards/<int:board_id>/members", methods=["GET"])
+def list_board_members(board_id):
+    db = get_db()
+    board = db.execute(
+        "SELECT owner_id FROM boards WHERE id=?", (board_id,)
+    ).fetchone()
+    if not board:
+        return jsonify({"error": "Доска не найдена"}), 404
+    members = db.execute(
+        """SELECT DISTINCT u.id, u.name, u.email, u.color, u.role,
+                  CASE WHEN u.id=? THEN 1 ELSE 0 END AS is_owner
+             FROM users u
+             LEFT JOIN board_memberships m
+                    ON m.user_id=u.id AND m.board_id=?
+            WHERE u.approved_at IS NOT NULL AND u.is_active=1
+              AND (u.id=? OR m.user_id IS NOT NULL)
+            ORDER BY is_owner DESC, u.name COLLATE NOCASE""",
+        (board["owner_id"], board_id, board["owner_id"]),
+    ).fetchall()
+    invite = db.execute(
+        """SELECT expires_at FROM board_invites
+            WHERE board_id=? AND revoked_at IS NULL AND expires_at>?
+            ORDER BY created_at DESC LIMIT 1""",
+        (board_id, now_iso()),
+    ).fetchone()
+    user = current_user()
+    return jsonify(
+        {
+            "members": [
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "color": safe_color(row["color"]),
+                    "is_owner": bool(row["is_owner"]),
+                }
+                for row in members
+            ],
+            "can_manage": board_manager(board_id, user=user, db=db),
+            "invite_expires_at": invite["expires_at"] if invite else None,
+        }
+    )
+
+
+@app.route("/api/boards/<int:board_id>/invites", methods=["POST"])
+@board_manager_required
+def create_board_invite(board_id):
+    db = get_db()
+    board = db.execute("SELECT id FROM boards WHERE id=?", (board_id,)).fetchone()
+    if not board:
+        return jsonify({"error": "Доска не найдена"}), 404
+    token = secrets.token_urlsafe(32)
+    token_hash = _hash_session_token(token)
+    created_at = now_iso()
+    expires_at = (
+        datetime.datetime.now() + datetime.timedelta(days=7)
+    ).isoformat(timespec="seconds")
+    db.execute(
+        """UPDATE board_invites SET revoked_at=?
+            WHERE board_id=? AND revoked_at IS NULL""",
+        (created_at, board_id),
+    )
+    db.execute(
+        """INSERT INTO board_invites
+               (token_hash, board_id, created_by, created_at, expires_at)
+           VALUES (?,?,?,?,?)""",
+        (token_hash, board_id, current_user()["id"], created_at, expires_at),
+    )
+    log_event(board_id, "invite_created", "Создана ссылка-приглашение на доску", db=db)
+    db.commit()
+    invite_url = f"{request.host_url.rstrip('/')}/?invite={urllib.parse.quote(token)}"
+    return jsonify({"invite_url": invite_url, "expires_at": expires_at}), 201
+
+
+@app.route("/api/boards/<int:board_id>/invites", methods=["DELETE"])
+@board_manager_required
+def revoke_board_invites(board_id):
+    db = get_db()
+    revoked_at = now_iso()
+    db.execute(
+        """UPDATE board_invites SET revoked_at=?
+            WHERE board_id=? AND revoked_at IS NULL""",
+        (revoked_at, board_id),
+    )
+    log_event(board_id, "invite_revoked", "Ссылка-приглашение отозвана", db=db)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/boards/<int:board_id>/members/<int:user_id>", methods=["DELETE"])
+@board_manager_required
+def remove_board_member(board_id, user_id):
+    db = get_db()
+    board = db.execute(
+        "SELECT owner_id FROM boards WHERE id=?", (board_id,)
+    ).fetchone()
+    if not board:
+        return jsonify({"error": "Доска не найдена"}), 404
+    if board["owner_id"] == user_id:
+        return jsonify({"error": "Владельца доски нельзя удалить из участников"}), 400
+    deleted = db.execute(
+        "DELETE FROM board_memberships WHERE board_id=? AND user_id=?",
+        (board_id, user_id),
+    ).rowcount
+    if not deleted:
+        return jsonify({"error": "Участник не найден"}), 404
+    log_event(board_id, "member_removed", "Участник удалён с доски", db=db)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/board-invites/<token>/accept", methods=["POST"])
+def accept_board_invite(token):
+    if len(token) < 32 or len(token) > 128:
+        return jsonify({"error": "Ссылка-приглашение недействительна или истекла"}), 404
+    user = current_user()
+    db = get_db()
+    invite = db.execute(
+        """SELECT i.board_id, b.name
+             FROM board_invites i JOIN boards b ON b.id=i.board_id
+            WHERE i.token_hash=? AND i.revoked_at IS NULL AND i.expires_at>?
+              AND b.archived_at IS NULL""",
+        (_hash_session_token(token), now_iso()),
+    ).fetchone()
+    if not invite:
+        return jsonify({"error": "Ссылка-приглашение недействительна или истекла"}), 404
+    if not user:
+        return jsonify({"error": "Сначала войдите в подтверждённую учётную запись"}), 401
+    db.execute(
+        """INSERT OR IGNORE INTO board_memberships
+               (board_id, user_id, granted_by, created_at)
+           VALUES (?,?,NULL,?)""",
+        (invite["board_id"], user["id"], now_iso()),
+    )
+    log_event(invite["board_id"], "member_joined", "Участник присоединился по приглашению", db=db)
+    db.commit()
+    return jsonify({"board_id": invite["board_id"], "board_name": invite["name"]})
 
 
 @app.route("/api/boards/<int:board_id>/project", methods=["GET"])
@@ -2077,16 +2520,9 @@ def _report_page(board_id, theme="retro", standalone=False):
 
 
 @app.route("/api/boards/<int:board_id>/sharing", methods=["PUT"])
-@admin_required
+@board_manager_required
 def set_project_sharing(board_id):
-    """Публичный доступ к документации проекта по ссылке.
-
-    «Только участники» — обычный доступ из приложения, а включённый
-    переключатель выкладывает страницу с описанием, обновлениями и
-    документами наружу: её откроет любой, у кого есть ссылка. Ссылку
-    нельзя отозвать отдельно — только выключить доступ всему проекту,
-    поэтому решает администратор, как и с резервными копиями.
-    """
+    """Публичный доступ к документации проекта по отдельной read-only ссылке."""
     data = request.get_json(force=True)
     is_public = data.get("is_public")
     if not isinstance(is_public, bool):
@@ -2748,10 +3184,16 @@ def public_download_project_document(token, doc_id):
 # ============================================================
 @app.route("/api/state")
 def get_state():
-    board_id = request.args.get("board_id", type=int)
+    board_id = request.environ.get(
+        "questlog.board_id", request.args.get("board_id", type=int)
+    )
     db = get_db()
     if not board_id:
-        row = db.execute("SELECT id FROM boards ORDER BY id LIMIT 1").fetchone()
+        rows = [
+            row for row in accessible_board_rows(db=db)
+            if not row["archived_at"] or board_manager(row["id"], db=db)
+        ]
+        row = rows[0] if rows else None
         board_id = row["id"] if row else None
     if not board_id:
         return jsonify({"board_id": None, "columns": [], "users": []})
@@ -2799,7 +3241,11 @@ def get_state():
             }
         )
 
-    users = db.execute("SELECT * FROM users ORDER BY id").fetchall()
+    users = (
+        [current_user()]
+        if APP_EDITION == "personal"
+        else board_users(board_id, db=db)
+    )
     return jsonify(
         {
             "board_id": board_id,
@@ -2876,6 +3322,9 @@ def create_task():
     title = (data.get("title") or "").strip()
     if not board_id or not column_id or not title:
         return jsonify({"error": "board_id, column_id, title обязательны"}), 400
+    priority = data.get("priority", "normal")
+    if priority not in ("high", "medium", "normal", "low"):
+        return jsonify({"error": "Неизвестный приоритет"}), 400
     due_date = valid_due_date(data.get("due_date", ""))
     if due_date is None:
         return jsonify({"error": "Некорректная дата срока"}), 400
@@ -2900,6 +3349,11 @@ def create_task():
     ).fetchone()
     if not column or column["board_id"] != board_id:
         return jsonify({"error": "Колонка не принадлежит указанной доске"}), 400
+    assignee_id = data.get("assignee_id")
+    if assignee_id is not None and not any(
+        row["id"] == assignee_id for row in board_users(board_id, db=db)
+    ):
+        return jsonify({"error": "Исполнитель не входит в эту доску"}), 400
     max_pos = db.execute(
         "SELECT COALESCE(MAX(position), -1) m FROM tasks WHERE column_id=?", (column_id,)
     ).fetchone()["m"]
@@ -2912,7 +3366,7 @@ def create_task():
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             board_id, column_id, title, data.get("description", ""),
-            data.get("priority", "normal"), data.get("assignee_id"),
+            priority, assignee_id,
             tags, due_date, recurrence, recurrence_day, max_pos + 1, ts, ts,
         ),
     )
@@ -2924,7 +3378,6 @@ def create_task():
             """,
             (cur.lastrowid, subtask_title, position, ts),
         )
-    db.commit()
     row = db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone()
     log_event(board_id, "task_created", f"Задача «{title}» создана", db=db)
     db.commit()
@@ -3266,6 +3719,11 @@ def update_task(task_id):
         fields["due_date"] = checked_due
     if "assignee_id" in data:
         fields["assignee_id"] = data["assignee_id"]
+        if fields["assignee_id"] is not None and not any(
+            user["id"] == fields["assignee_id"]
+            for user in board_users(row["board_id"], db=db)
+        ):
+            return jsonify({"error": "Исполнитель не входит в эту доску"}), 400
     if "tags" in data:
         fields["tags"] = ",".join([t.strip() for t in (data["tags"] or []) if t.strip()])
     if "recurrence" in fields or "due_date" in fields:
@@ -3838,9 +4296,26 @@ def list_users():
     назначать на человека задачи не нужно.
     """
     db = get_db()
-    rows = db.execute(
-        "SELECT * FROM users WHERE approved_at IS NOT NULL ORDER BY id"
-    ).fetchall()
+    board_id = request.args.get("board_id", type=int)
+    user = current_user()
+    if APP_EDITION == "personal":
+        rows = db.execute(
+            "SELECT * FROM users WHERE id=? AND approved_at IS NOT NULL",
+            (user["id"],),
+        ).fetchall()
+    elif board_id:
+        if not board_access(board_id, user=user, db=db):
+            return jsonify({"error": "Доска не найдена"}), 404
+        rows = board_users(board_id, user=user, db=db)
+    elif user["role"] == "superadmin":
+        rows = db.execute(
+            "SELECT * FROM users WHERE approved_at IS NOT NULL ORDER BY id"
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT * FROM users WHERE id=? AND approved_at IS NOT NULL",
+            (user["id"],),
+        ).fetchall()
     return jsonify([user_dict(r) for r in rows])
 
 

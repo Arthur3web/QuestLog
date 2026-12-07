@@ -15,10 +15,12 @@ import { byId } from "../core/dom.js";
 import { showToast } from "../core/toast.js";
 import { copyText } from "../core/clipboard.js";
 import { downloadFile } from "../core/download.js";
-import { isModalOpen } from "../core/modal.js";
-import { currentBoardId, isAdmin } from "../domain/store.js";
+import { confirmDialog, isModalOpen } from "../core/modal.js";
+import {
+  boards, currentBoardId, canManageBoard, isPersonal,
+} from "../domain/store.js";
 import { onStateLoaded } from "../domain/state-loader.js";
-import { currentBoard, renameBoard } from "./boards.js";
+import { currentBoard, renameBoard, updateBoardArchive } from "./boards.js";
 import { availableThemes, currentTheme } from "./theme.js";
 import { renderProjectUpdates, bindProjectUpdates } from "./project-updates.js";
 import { renderProjectEvents, bindProjectEvents } from "./project-events.js";
@@ -40,7 +42,13 @@ export function isProjectDrawerOpen() {
 // ------------------------------------------------------------
 async function loadProject() {
   if (!currentBoardId) return null;
-  return API.get(`/api/boards/${currentBoardId}/project`);
+  const [project, boardAccess] = await Promise.all([
+    API.get(`/api/boards/${currentBoardId}/project`),
+    isPersonal()
+      ? Promise.resolve(null)
+      : API.get(`/api/boards/${currentBoardId}/members`),
+  ]);
+  return { ...project, boardAccess };
 }
 
 // Что передаём вкладкам: доску, данные и способ перечитать их после правки.
@@ -116,6 +124,8 @@ function showShareLink(token) {
 
 function renderOverview() {
   const project = projectData.project;
+  byId("project-public-access").hidden = isPersonal();
+  byId("project-board-access").hidden = isPersonal();
 
   // Ссылки на досье и на отчёт. Обе — обычные <a>, а не window.open:
   // браузер сам откроет их в новой вкладке, и это работает внутри окна
@@ -126,27 +136,101 @@ function renderOverview() {
     `/api/boards/${project.id}/report.html` + (theme ? `?theme=${encodeURIComponent(theme)}` : "");
 
   const nameInput = byId("project-name");
+  nameInput.readOnly = !canManageBoard(currentBoard());
   if (document.activeElement !== nameInput) nameInput.value = project.name;
   updateNameSaveState();
 
   const desc = byId("project-desc");
+  desc.readOnly = !canManageBoard(currentBoard());
   if (document.activeElement !== desc) desc.value = project.description;
   updateDescSaveState();
 
-  // Публичная ссылка выкладывает данные проекта наружу, поэтому
-  // включать её может только администратор. Участник видит текущее
-  // состояние и уже опубликованную ссылку, но не переключатель.
-  const canShare = isAdmin();
-  document.querySelectorAll('input[name="project-access"]').forEach((radio) => {
-    radio.checked = radio.value === (project.docs_public ? "public" : "private");
-    radio.disabled = !canShare;
-  });
-  byId("project-access-note").hidden = canShare;
+  // Публичная ссылка выкладывает документацию наружу; ей управляет
+  // владелец доски или администратор.
+  const canManage = canManageBoard(currentBoard());
+  if (!isPersonal()) {
+    document.querySelectorAll('input[name="project-access"]').forEach((radio) => {
+      radio.checked = radio.value === (project.docs_public ? "public" : "private");
+      radio.disabled = !canManage;
+    });
+    byId("project-access-note").hidden = canManage;
+    byId("project-access-note").textContent =
+      "Публичную ссылку может включать владелец доски или администратор.";
+  }
 
+  const boardAdminActions = byId("project-board-admin");
+  boardAdminActions.hidden = !canManage;
+  if (canManage) {
+    const activeBoardCount = boards.filter(board => !board.archived).length;
+    byId("project-board-archive").disabled = activeBoardCount <= 1;
+    byId("project-board-archive-note").hidden = activeBoardCount > 1;
+  }
+
+  if (!isPersonal()) renderBoardAccess();
   byId("project-share").hidden = !project.docs_public;
   if (project.docs_public && byId("project-share-url").dataset.token !== (project.public_token || "")) {
     showShareLink(project.public_token);
   }
+}
+
+function renderBoardAccess() {
+  const project = projectData.project;
+  const access = projectData.boardAccess;
+  const block = byId("project-board-access");
+  block.hidden = false;
+  const controls = byId("project-invite-controls");
+  const membersList = byId("project-board-members");
+  membersList.replaceChildren();
+
+  if (project.visibility === "shared") {
+    byId("project-board-access-summary").textContent =
+      "Эта доска общая: доступ есть у всех подтверждённых пользователей QuestLog.";
+    controls.hidden = true;
+    membersList.hidden = true;
+    return;
+  }
+
+  byId("project-board-access-summary").textContent =
+    "Доступ есть у владельца и пользователей, присоединившихся по приглашению.";
+  controls.hidden = !access.can_manage;
+  membersList.hidden = false;
+  byId("project-invite-revoke").hidden = !access.can_manage || !access.invite_expires_at;
+  byId("project-invite-status").textContent = access.invite_expires_at
+    ? `Активная ссылка действует до ${new Date(access.invite_expires_at).toLocaleString()}. Создание новой ссылки отзовёт предыдущую.`
+    : "Активной ссылки-приглашения нет.";
+  byId("project-invite-url-wrap").hidden = true;
+  byId("project-invite-url").value = "";
+
+  access.members.forEach((member) => {
+    const item = document.createElement("li");
+    item.className = "project-board-member";
+    const name = document.createElement("span");
+    name.textContent = member.is_owner ? `${member.name} — владелец` : member.name;
+    item.appendChild(name);
+    if (access.can_manage && !member.is_owner) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "project-member-remove";
+      remove.textContent = "Убрать";
+      remove.setAttribute("aria-label", `Убрать ${member.name} с доски`);
+      remove.addEventListener("click", async () => {
+        const confirmed = await confirmDialog(
+          `Убрать «${member.name}» с этой доски?`,
+          { title: "Убрать участника", okLabel: "Убрать", danger: true },
+        );
+        if (!confirmed) return;
+        try {
+          await API.del(`/api/boards/${currentBoardId}/members/${member.id}`);
+          await renderProject();
+          showToast("Доступ к доске отозван");
+        } catch (error) {
+          showToast(`Не удалось убрать участника: ${error.message || error}`);
+        }
+      });
+      item.appendChild(remove);
+    }
+    membersList.appendChild(item);
+  });
 }
 
 function updateNameSaveState() {
@@ -154,7 +238,7 @@ function updateNameSaveState() {
   const input = byId("project-name");
   const btn = byId("project-name-save");
   if (!board || !input || !btn) return;
-  btn.disabled = input.value.trim() === "" || input.value.trim() === board.name;
+  btn.disabled = !canManageBoard(board) || input.value.trim() === "" || input.value.trim() === board.name;
 }
 
 function updateDescSaveState() {
@@ -162,7 +246,7 @@ function updateDescSaveState() {
   const btn = byId("project-desc-save");
   if (!desc || !btn) return;
   const saved = projectData ? projectData.project.description : "";
-  btn.disabled = desc.value === saved;
+  btn.disabled = !canManageBoard(currentBoard()) || desc.value === saved;
 }
 
 function flashSavedHint(text) {
@@ -372,6 +456,39 @@ export function bindProjectDrawer() {
     });
   });
   byId("project-share-copy").addEventListener("click", copyShareLink);
+  byId("project-invite-create").addEventListener("click", async () => {
+    const button = byId("project-invite-create");
+    button.disabled = true;
+    try {
+      const result = await API.post(`/api/boards/${currentBoardId}/invites`, {});
+      byId("project-invite-url").value = result.invite_url;
+      byId("project-invite-url-wrap").hidden = false;
+      byId("project-invite-revoke").hidden = false;
+      byId("project-invite-status").textContent =
+        `Ссылка действует до ${new Date(result.expires_at).toLocaleString()}. Скопируйте её сейчас: повторно показать ссылку нельзя.`;
+      showToast("Ссылка-приглашение создана");
+    } catch (error) {
+      showToast(`Не удалось создать приглашение: ${error.message || error}`);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  byId("project-invite-copy").addEventListener("click", async () => {
+    const copied = await copyText(byId("project-invite-url").value);
+    showToast(copied ? "Ссылка-приглашение скопирована" : "Скопируйте ссылку вручную");
+  });
+  byId("project-invite-revoke").addEventListener("click", async () => {
+    try {
+      await API.del(`/api/boards/${currentBoardId}/invites`);
+      await renderProject();
+      showToast("Ссылка-приглашение отозвана");
+    } catch (error) {
+      showToast(`Не удалось отозвать ссылку: ${error.message || error}`);
+    }
+  });
+  byId("project-board-archive").addEventListener("click", () => {
+    updateBoardArchive(currentBoardId, true);
+  });
 
   bindProjectUpdates();
   bindProjectEvents();

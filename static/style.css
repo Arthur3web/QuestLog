@@ -259,51 +259,169 @@ body {
 }
 #board-switch-btn .icon { width: 15px; height: 15px; margin-right: 0; }
 
-/* Выпадающий список досок.
-   position: fixed — потому что absolute внутри шапки обрезался её
-   контекстом наложения и меню сливалось с фоном доски. Координаты
-   (left/top) выставляются из JS от кнопки при каждом открытии. */
+/* Выбор доски: компактный desktop-popover, на телефоне — нижняя панель. */
 .board-menu {
   position: fixed;
-  /* Без этих двух значений у position: fixed элемент уезжает в
-     статическую позицию и растягивается на всю ширину окна.
-     Конкретные координаты выставляет JS при открытии. */
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+.board-menu.hidden { display: none; }
+.board-menu-panel {
+  box-sizing: border-box;
+  position: fixed;
   top: 0;
   left: 0;
-  z-index: 9999;
-  display: block;
-  width: max-content;
-  min-width: min(220px, calc(100vw - 16px));
-  max-width: min(320px, calc(100vw - 16px));
-  max-height: min(320px, calc(100dvh - 16px));
-  overflow-x: hidden;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(68dvh, 480px);
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
   background: var(--surface-raised);
   border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
-/* hidden должен побеждать display: block выше в каскаде. */
-.board-menu.hidden { display: none; }
+.board-menu-header {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: var(--border-width) solid var(--border-soft);
+}
+.board-menu-title-row { display: flex; align-items: center; justify-content: space-between; }
+.board-menu-header strong { font-size: 14px; }
+.board-menu-close { display: none; }
+#board-menu-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+}
+#board-menu-search:focus { outline: none; border-color: var(--accent); }
+.board-menu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.board-menu-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .board-menu-item {
   display: flex;
   align-items: center;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 8px 12px;
-  font-family: var(--font-display);
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text);
-  cursor: pointer;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
   border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.board-menu-item:hover { background: var(--accent-glow); color: var(--accent); }
-.board-menu-item.active { color: var(--accent); font-weight: 700; }
-.board-menu-item.active::before { content: "\25B8 \2009"; }
+.board-menu-item:hover,
+.board-menu-item:focus-visible { background: var(--accent-glow); color: var(--accent); }
+.board-menu-item.active { background: var(--accent-glow); color: var(--accent); font-weight: 700; }
+.board-menu-item.active::after {
+  content: "\2713";
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 10px;
+}
+.board-menu-action {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.board-menu-action:hover,
+.board-menu-action:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-glow);
+}
+.board-menu-action:disabled { opacity: 0.45; cursor: not-allowed; }
+.board-menu-archived-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-menu-empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.board-menu-archive { margin-top: 8px; }
+.board-menu-archive-toggle {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-top: var(--border-width) solid var(--border-soft);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+}
+.board-menu-archive-toggle:hover { color: var(--text); }
+.board-menu-footer {
+  padding: 8px 12px;
+  border-top: var(--border-width) solid var(--border-soft);
+}
+.board-menu-create {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+}
+.board-menu-create:hover { background: var(--accent-glow); }
+.board-menu [hidden] { display: none !important; }
 
 .search-input {
   width: 340px;
@@ -2808,6 +2926,8 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   flex-direction: column;
   gap: 8px;
 }
+#project-board-admin[hidden] { display: none; }
+#project-board-access[hidden] { display: none; }
 /* Досье — главное действие обзора, поэтому кнопка стоит своей строкой
    слева от текста, а тихая ссылка под ней. Плавающая пара «кнопка+ссылка»
    справа от абзаца читалась как хвост у текста и терялась среди полей. */
@@ -2850,6 +2970,36 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 }
 .project-share input:focus { outline: none; border-color: var(--accent); }
 .project-share .btn-secondary { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.project-invite-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.project-board-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.project-board-member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  background: var(--surface-sunken);
+  border: var(--border-width) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.project-member-remove {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.project-member-remove:hover { color: var(--danger); }
 
 /* --- Хронология обновлений --- */
 .project-updates {
@@ -3230,9 +3380,38 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
 
 @media (max-width: 720px) {
   .board-menu {
-    max-height: min(60dvh, 360px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.42);
+    pointer-events: auto;
   }
+  .board-menu-panel {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 100%;
+    max-height: min(82dvh, 720px);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .board-menu-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 22px;
+    cursor: pointer;
+  }
+  .board-menu-close:hover { background: var(--surface-sunken); color: var(--text); }
   .board-menu-item { min-height: 44px; }
+  .board-menu-action { min-height: 40px; }
   .task-filters-panel {
     position: fixed;
     inset: 0;
@@ -4609,7 +4788,7 @@ html[data-theme="poster"] .calendar-day-head h4 {
   letter-spacing: 0.08em;
 }
 html[data-theme="poster"] .context-menu,
-html[data-theme="poster"] .board-menu {
+html[data-theme="poster"] .board-menu-panel {
   background: var(--poster-fiber), linear-gradient(180deg, var(--surface-raised), var(--surface));
   border: 2px solid var(--poster-ink);
   box-shadow:
