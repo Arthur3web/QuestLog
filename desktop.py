@@ -16,8 +16,10 @@ QuestLog — desktop-режим.
 Данные по-прежнему в ~/.questlog/.
 """
 import argparse
+import datetime
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -47,6 +49,17 @@ window = None          # pywebview.Window
 _icon = None           # pystray.Icon
 _quitting = False
 _tray_ok = False
+
+# Напоминания в трее: срок и давно не обновлявшиеся задачи.
+# Сводное уведомление показывается не чаще одного раза в день.
+REMINDER_POLL_SECONDS = 60
+REMINDER_LIMIT = 4
+REMINDER_DAILY_HOUR = 9
+REMINDER_NOTIFICATION_CLICK = 1029  # NIN_BALLOONUSERCLICK в Windows
+_reminders = []           # снимок для меню трея (dict-записи)
+_reminders_lock = threading.Lock()
+_pending_reminder = None   # задача, к карточке которой ведёт клик по балуну
+_last_notified_day = ""
 
 
 # ============================================================
@@ -105,6 +118,220 @@ def save_port(port):
         pass
 
 
+# ============================================================
+# Reminders: due and stale tasks, quiet hours, click to card
+# ============================================================
+def _clock(value, fallback):
+    try:
+        hour, minute = str(value).strip().split(":", 1)
+        return datetime.time(int(hour), int(minute))
+    except Exception:
+        return fallback
+
+
+def quiet_hours():
+    """Тихие часы из окружения; по умолчанию 22:00–08:00."""
+    start = _clock(os.environ.get("QUESTLOG_QUIET_START", "22:00"),
+                   datetime.time(22, 0))
+    end = _clock(os.environ.get("QUESTLOG_QUIET_END", "08:00"),
+                 datetime.time(8, 0))
+    return start, end
+
+
+def in_quiet_hours(now=None):
+    """Тихие часы могут пересекать полночь (22:00–08:00)."""
+    now = now or datetime.datetime.now()
+    start, end = quiet_hours()
+    if start == end:
+        return False
+    current = now.time()
+    if start < end:
+        return start <= current < end
+    return current >= start or current < end
+
+
+def _short_due(value):
+    try:
+        return datetime.date.fromisoformat(str(value)[:10]).strftime("%d.%m")
+    except Exception:
+        return str(value or "")
+
+
+def _collect_reminders():
+    """Просроченные/сегодняшние и давно не менявшиеся незавершённые задачи.
+
+    Читаем SQLite напрямую: фоновый поток трея не имеет Flask-контекста
+    запроса и cookie-сессии, но база у приложения одна и та же.
+    """
+    today = datetime.date.today().isoformat()
+    stale_before = (
+        datetime.datetime.now() - datetime.timedelta(days=server.STUCK_STALE_DAYS)
+    ).isoformat(timespec="seconds")
+    query = """
+        SELECT t.id, t.title, t.board_id, t.due_date, t.updated_at,
+               COALESCE(b.name, '') AS board_name
+        FROM tasks t
+        JOIN columns c ON c.id = t.column_id
+        JOIN boards b ON b.id = t.board_id
+        WHERE c.is_done_state = 0
+        ORDER BY CASE WHEN t.due_date = '' THEN 1 ELSE 0 END,
+                 t.due_date, t.updated_at
+    """
+    try:
+        db = sqlite3.connect(server.DB_PATH)
+        db.row_factory = sqlite3.Row
+        try:
+            rows = db.execute(query).fetchall()
+        finally:
+            db.close()
+    except Exception as e:  # pragma: no cover — база может быть занята
+        print(f"[QuestLog] Напоминания: не удалось прочитать базу: {e}",
+              file=sys.stderr)
+        return []
+
+    due, stale = [], []
+    for row in rows:
+        due_date = row["due_date"] or ""
+        updated_at = row["updated_at"] or ""
+        if due_date and due_date <= today:
+            if len(due) < REMINDER_LIMIT:
+                detail = (
+                    "срок сегодня" if due_date == today
+                    else f"срок просрочен с {_short_due(due_date)}"
+                )
+                due.append({
+                    "task_id": row["id"],
+                    "board_id": row["board_id"],
+                    "title": row["title"],
+                    "board_name": row["board_name"],
+                    "kind": "due",
+                    "detail": detail,
+                })
+        elif updated_at and updated_at < stale_before:
+            if len(stale) < REMINDER_LIMIT:
+                stale.append({
+                    "task_id": row["id"],
+                    "board_id": row["board_id"],
+                    "title": row["title"],
+                    "board_name": row["board_name"],
+                    "kind": "stale",
+                    "detail": f"без изменений {server.STUCK_STALE_DAYS} дн.",
+                })
+    return due + stale
+
+
+def _reminders_snapshot():
+    with _reminders_lock:
+        return list(_reminders)
+
+
+def _clip(text, limit):
+    text = str(text or "")
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _show_reminder_notification(reminder, reminder_count=1):
+    global _pending_reminder
+    if not _icon or not getattr(_icon, "HAS_NOTIFICATION", False):
+        return
+    with _reminders_lock:
+        _pending_reminder = reminder
+    if reminder_count % 10 == 1 and reminder_count % 100 != 11:
+        task_word = "задача"
+        verb = "требует"
+    elif 2 <= reminder_count % 10 <= 4 and not 12 <= reminder_count % 100 <= 14:
+        task_word = "задачи"
+        verb = "требуют"
+    else:
+        task_word = "задач"
+        verb = "требуют"
+    title = _clip(f"{reminder_count} {task_word} {verb} внимания", 60)
+    message = _clip(
+        f"«{reminder['title']}» · доска «{reminder['board_name']}» · "
+        f"{reminder['detail']}. "
+        "Нажмите, чтобы открыть карточку.",
+        220,
+    )
+    try:
+        _icon.notify(message, title)
+    except Exception as e:  # pragma: no cover — оболочка без уведомлений
+        print(f"[QuestLog] Напоминание не показано: {e}", file=sys.stderr)
+
+
+def open_task_card(reminder):
+    """Показать окно и открыть карточку задачи через мост в JS.
+
+    Окно может быть скрыто в трее, а страница — ещё грузиться сразу
+    после старта, поэтому переключение доски и карточки повторяем с паузой.
+    """
+    if not reminder or not show_window():
+        return
+    script = (
+        "window.TaskBoard && window.TaskBoard.openTask("
+        f"{int(reminder['task_id'])}, {int(reminder['board_id'])})"
+    )
+    for attempt in range(3):
+        if attempt:
+            time.sleep(1.0)
+        try:
+            if window.evaluate_js(
+                "Boolean(window.TaskBoard && window.TaskBoard.openTask)"
+            ):
+                window.evaluate_js(script)
+                return
+        except Exception:
+            continue
+
+
+def _open_pending_reminder():
+    with _reminders_lock:
+        reminder = _pending_reminder
+    open_task_card(reminder)
+
+
+def refresh_reminders(now=None):
+    """Обновить меню трея и, вне тихих часов, показать дневную сводку."""
+    global _last_notified_day
+    found = _collect_reminders()
+    with _reminders_lock:
+        _reminders[:] = found
+    if _icon:
+        try:
+            _icon.update_menu()
+        except Exception:
+            pass
+    if not _icon or not getattr(_icon, "HAS_NOTIFICATION", False):
+        return
+
+    now = now or datetime.datetime.now()
+    if in_quiet_hours(now) or now.hour < REMINDER_DAILY_HOUR:
+        return
+
+    day = now.date().isoformat()
+    if day == _last_notified_day or not found:
+        return
+
+    _show_reminder_notification(found[0], len(found))
+    _last_notified_day = day
+
+
+def _reminder_loop():
+    # Даём окну загрузить main.js, затем проверяем раз в минуту.
+    time.sleep(5)
+    while not _quitting:
+        try:
+            refresh_reminders()
+        except Exception as e:  # pragma: no cover — поток не должен падать
+            print(f"[QuestLog] Напоминания: {e}", file=sys.stderr)
+        for _ in range(REMINDER_POLL_SECONDS):
+            if _quitting:
+                return
+            time.sleep(1)
+
+
+# ============================================================
+# Tray icon
+# ============================================================
 def acquire_port():
     """Return (port, reused_existing_instance)."""
     saved = read_saved_port()
@@ -174,6 +401,47 @@ def on_new_task(*_):
             pass
 
 
+def _reminder_menu_text(index):
+    items = _reminders_snapshot()
+    if index >= len(items):
+        return ""
+    item = items[index]
+    prefix = "Срок" if item["kind"] == "due" else "Без изменений"
+    return _clip(f"{prefix}: {item['title']} ({item['board_name']})", 90)
+
+
+def _reminder_menu_enabled(index):
+    return index < len(_reminders_snapshot())
+
+
+def _reminder_menu_click(index):
+    items = _reminders_snapshot()
+    if index < len(items):
+        open_task_card(items[index])
+
+
+def _tray_icon_class():
+    """На Windows ловим клик по балуну и открываем карточку задачи.
+
+    Штатный pystray не отдаёт NIN_BALLOONUSERCLICK в WM_NOTIFY, поэтому
+    подменяем только обработчик уведомлений, остальное — базовое поведение.
+    На других ОС класс остаётся обычным.
+    """
+    import pystray
+
+    if os.name != "nt":
+        return pystray.Icon
+
+    class ReminderIcon(pystray.Icon):
+        def _on_notify(self, wparam, lparam):
+            if (lparam & 0xFFFF) == REMINDER_NOTIFICATION_CLICK:
+                threading.Thread(target=_open_pending_reminder, daemon=True).start()
+                return
+            return super()._on_notify(wparam, lparam)
+
+    return ReminderIcon
+
+
 def on_open_data_folder(*_):
     try:
         if os.name == "nt":
@@ -206,8 +474,38 @@ def setup_tray():
     try:
         import pystray
 
+        def reminder_text(index):
+            def text(_item):
+                return _reminder_menu_text(index)
+            return text
+
+        def reminder_action(index):
+            def action(_icon, _item):
+                _reminder_menu_click(index)
+            return action
+
+        def reminder_visible(index):
+            def visible(_item):
+                return _reminder_menu_enabled(index)
+            return visible
+
+        reminder_slots = [
+            pystray.MenuItem(
+                reminder_text(i), reminder_action(i), visible=reminder_visible(i)
+            )
+            for i in range(REMINDER_LIMIT * 2)
+        ]
+        reminders_menu = pystray.Menu(
+            *reminder_slots,
+            pystray.MenuItem(
+                "Пока нет напоминаний",
+                lambda *_: None,
+                visible=lambda *_: not _reminders_snapshot(),
+            ),
+        )
         menu = pystray.Menu(
-            pystray.MenuItem("Открыть QuestLog", on_show, default=True),
+            pystray.MenuItem("Открыть QuestLog Personal", on_show, default=True),
+            pystray.MenuItem("Напоминания", reminders_menu),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Новая задача", on_new_task),
             pystray.Menu.SEPARATOR,
@@ -220,13 +518,16 @@ def setup_tray():
             pystray.MenuItem("Папка с данными", on_open_data_folder),
             pystray.MenuItem("Выход", on_quit),
         )
-        icon = pystray.Icon("TaskBoard", make_icon_image(), "QuestLog", menu)
+        icon = _tray_icon_class()("QuestLog Personal", make_icon_image(), "QuestLog Personal", menu)
         _icon = icon
         t = threading.Thread(target=icon.run, name="taskboard-tray", daemon=True)
         t.start()
         t.join(2.0)
         if t.is_alive():
             _tray_ok = True
+            threading.Thread(
+                target=_reminder_loop, name="taskboard-reminders", daemon=True
+            ).start()
         else:
             print("[QuestLog] Трей недоступен — приложение работает без иконки.",
                   file=sys.stderr)
@@ -390,7 +691,7 @@ def run_ui(port, start_hidden):
 
     url = f"http://{HOST}:{port}/"
     window = webview.create_window(
-        "QuestLog",
+        "QuestLog Personal",
         url,
         width=1280,
         height=800,
