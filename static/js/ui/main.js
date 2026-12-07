@@ -2,36 +2,46 @@
 // Точка входа. Здесь — только загрузка приложения и привязка
 // глобальных обработчиков; вся логика живёт в модулях.
 //
-// core/     — инфраструктура: config, api, dom, format, modal, toast
+// core/     — инфраструктура: api, clipboard, config, dom, download,
+//             file-preview, format, icons, modal, toast
 // domain/   — состояние приложения: store, state-loader
 // ui/       — интерфейс:
-//   boards     — выбор/создание досок
-//   board      — рендер колонок и карточек, drag&drop
-//   task-card  — карточка + контекстное меню (ПКМ)
-//   task-modal — модалка задачи (подзадачи, файлы, комментарии)
-//   state-loader — загрузка состояния доски (domain/)
-//   calendar   — панель календаря
-//   auth       — вход, регистрация и текущая учётная запись
-//   users      — панель пользователей и ролей (для администратора)
-//   project-drawer  — панель проекта: обзор, обновления, документы
+//   boards        — выбор/создание досок
+//   board         — рендер колонок и карточек, drag&drop
+//   task-card     — карточка + контекстное меню (ПКМ)
+//   context-menu-actions — действия контекстного меню
+//   task-modal    — модалка задачи (подзадачи, файлы, комментарии)
+//   calendar      — панель календаря
+//   my-day        — сводка «Мои сроки»
+//   filters       — фильтры и сохранённые виды
+//   bulk-move     — массовый перенос задач
+//   date-picker, priority-picker, select-picker — поля выбора
+//   auth          — вход, регистрация и текущая учётная запись
+//   users         — панель пользователей и ролей (для администратора)
+//   project-drawer — панель проекта
+//   project-docs, project-events, project-updates — разделы панели
+//   command-palette, backups, theme, mobile-shell — общие элементы
 // ==========================================================
 
 import { byId } from "../core/dom.js";
 import { renderIcons } from "../core/icons.js";
 import {
-  boards, currentBoardId, onlyMine,
-  setCurrentUser, setCurrentBoardId, setSearchQuery, setOnlyMine,
+  boards, currentBoardId,
+  isPersonal, setCurrentUser, setCurrentBoardId, setSearchQuery,
 } from "../domain/store.js";
 import { API } from "../core/api.js";
 import { showToast } from "../core/toast.js";
 import { bindModalEscape, isModalOpen } from "../core/modal.js";
 import { bindFileLightbox } from "../core/file-preview.js";
-import { fetchBoards, renderBoardTitle, bindBoards } from "./boards.js";
+import {
+  fetchBoards, renderBoardTitle, bindBoards, switchBoard, openCreateBoardModal,
+} from "./boards.js";
 import { renderBoard } from "./board.js";
 import { bindContextMenu } from "./task-card.js";
 import { loadState } from "../domain/state-loader.js";
 import { openTaskModal, bindTaskModal, openNewTaskModal } from "./task-modal.js";
 import { bindCalendar } from "./calendar.js";
+import { bindMyDay } from "./my-day.js";
 import { bindUsers } from "./users.js";
 import {
   ensureAuthenticated, renderSessionUser, bindSessionActions, bindPasswordChange,
@@ -57,8 +67,8 @@ async function boot() {
     // Исполнителей может быть много — ищем по имени прямо в меню.
     { id: "tm-assignee", searchable: true },
     "tm-recurrence", "tm-template-select",
-    // Тема — компактный селект: меню по ширине селектора, без запаса 180px.
-    { id: "theme-select", minWidth: 0 },
+    // У всех меню ширина совпадает с соответствующим селектором.
+    "theme-select",
     // Фильтры, массовый перенос и роли — тот же компонент.
     { id: "task-filter-assignee", searchable: true },
     "task-filter-due", "saved-view-select",
@@ -82,6 +92,36 @@ async function boot() {
   if (!user) return;
   setCurrentUser(user);
   renderSessionUser();
+  const transferNotice = sessionStorage.getItem("questlog-superadmin-transfer-notice");
+  if (transferNotice) {
+    sessionStorage.removeItem("questlog-superadmin-transfer-notice");
+    showToast(transferNotice);
+  }
+  let invitedBoardId = null;
+  const inviteUrl = new URL(window.location.href);
+  const inviteToken = inviteUrl.searchParams.get("invite");
+  if (inviteToken) {
+    inviteUrl.searchParams.delete("invite");
+    window.history.replaceState(
+      null,
+      "",
+      `${inviteUrl.pathname}${inviteUrl.search}${inviteUrl.hash}`,
+    );
+    if (isPersonal()) {
+      showToast("Ссылки-приглашения доступны только в корпоративной версии");
+    } else {
+      try {
+        const accepted = await API.post(
+          `/api/board-invites/${encodeURIComponent(inviteToken)}/accept`,
+          {},
+        );
+        invitedBoardId = accepted.board_id;
+        showToast(`Вы получили доступ к доске «${accepted.board_name}»`);
+      } catch (error) {
+        showToast(`Не удалось принять приглашение: ${error.message || error}`);
+      }
+    }
+  }
   try {
     await fetchBoards();
   } catch (e) {
@@ -89,14 +129,18 @@ async function boot() {
     return;
   }
   if (boards.length === 0) {
-    // Сервер засеивает доску при первом запуске, поэтому пустой список
-    // означает проблему в БД — сообщаем, а не оставляем пустой экран.
-    showToast("Досок нет: возможно, база данных повреждена. Подробности — в консоли (F12).");
-    console.error("[QuestLog] Список досок пуст после загрузки с сервера.");
+    // У пользователя может не быть доступа ни к одной приватной доске:
+    // создание собственной доски остаётся доступным и без общего проекта.
+    renderBoardTitle();
+    bindGlobalEvents();
+    showToast("У вас пока нет доступных досок. Создайте свою.");
+    openCreateBoardModal();
     return;
   }
   // Сохранённой доски нет или она исчезла — берём первую
-  if (!currentBoardId || !boards.find(b => b.id === currentBoardId)) {
+  if (invitedBoardId && boards.find(board => board.id === invitedBoardId)) {
+    setCurrentBoardId(invitedBoardId);
+  } else if (!currentBoardId || !boards.find(b => b.id === currentBoardId)) {
     setCurrentBoardId(boards[0].id);
   }
   renderBoardTitle();
@@ -130,16 +174,7 @@ function bindGlobalEvents() {
     renderBoard();
   });
 
-  // Фильтр «Мои задачи»
-  const myTasksBtn = byId("my-tasks-btn");
-  myTasksBtn.addEventListener("click", () => {
-    setOnlyMine(!onlyMine);
-    myTasksBtn.classList.toggle("toggle-active", onlyMine);
-    persistTaskFilterSelection();
-    renderBoard();
-  });
-
-  // Горячие клавиши: "/" — фокус поиска, N — новая задача, Alt+M — фильтр «Мои задачи»
+  // Горячие клавиши: "/" — фокус поиска, N — новая задача
   document.addEventListener("keydown", e => {
     const target = e.target;
     const isTyping = target && (
@@ -147,7 +182,7 @@ function bindGlobalEvents() {
       target.tagName === "SELECT" || target.isContentEditable
     );
     // В палитре буква не должна оборачиваться буквой «т» (русская
-    // раскладка): привычные «создать задачу» и фильтр там неуместны.
+    // раскладка): привычное «создать задачу» там неуместно.
     const inPalette = Boolean(document.activeElement && document.activeElement.closest("#palette-modal"));
     if (e.key === "/" && !isTyping && !isModalOpen()) {
       e.preventDefault();
@@ -155,9 +190,6 @@ function bindGlobalEvents() {
     } else if ((e.key === "n" || e.key === "N" || e.key === "т" || e.key === "Т") && !isTyping && !isModalOpen() && !inPalette) {
       e.preventDefault();
       createAndOpenTask();
-    } else if (e.altKey && (e.key === "m" || e.key === "M" || e.key === "ь" || e.key === "Ь")) {
-      e.preventDefault();
-      myTasksBtn.click();
     }
   });
 
@@ -167,6 +199,7 @@ function bindGlobalEvents() {
   bindContextMenu();
   bindTaskModal();
   bindCalendar();
+  bindMyDay();
   bindUsers();
   bindSessionActions();
   bindPasswordChange();
@@ -200,6 +233,7 @@ function showAppVersion() {
     .then((info) => {
       if (!info || !info.version) return;
       slot.textContent = " " + info.version;
+      if (isPersonal()) return;
       return API.get("/api/update");
     })
     .then((update) => {
@@ -221,14 +255,20 @@ function showAppVersion() {
 // одним POST-запросом по кнопке «Создать» (см. task-modal.js),
 // поэтому случайный клик больше не оставляет пустых «Новых задач»
 // на доске. Исполнитель по умолчанию — текущий пользователь, иначе
-// при включённом фильтре «Мои задачи» карточка была бы невидимой.
+// при фильтре по исполнителю карточка была бы невидимой.
 // ------------------------------------------------------------
 export async function createAndOpenTask() {
   await openNewTaskModal();
 }
 
-// Обратный вызов для tray-приложения (desktop.py)
+// Обратные вызовы для tray-приложения (desktop.py): новая задача и
+// переход к карточке из напоминания — с переключением на её доску.
 window.TaskBoard = {
   openQuickAdd() { createAndOpenTask(); },
+  async openTask(taskId, boardId) {
+    if (boardId) await switchBoard(boardId);
+    if (boardId && currentBoardId !== boardId) return;
+    await openTaskModal(taskId);
+  },
 };
 document.addEventListener("DOMContentLoaded", startApp);
