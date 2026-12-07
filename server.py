@@ -622,9 +622,9 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_project_updates_board
             ON project_updates(board_id, entry_date);
 
-        -- Лента событий проекта: кто что сделал и когда. Записи делаются
-        -- из тех же эндпоинтов, что меняют данные, поэтому история
-        -- не может разойтись с самой доской.
+        -- Лента событий проекта: кто что сделал и когда. Событие пишется
+        -- в той же транзакции, что и изменение в базе, поэтому ошибка
+        -- записи откатывает и изменение.
         CREATE TABLE IF NOT EXISTS project_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
@@ -865,17 +865,21 @@ def actor_id():
     return user["id"] if user else None
 
 
-def log_event(board_id, kind, text):
-    """Запись в ленту событий проекта. Ошибки не блокируют основное действие."""
+def log_event(board_id, kind, text, db=None):
+    """Запись в ленту событий в той же транзакции, что и изменение.
+
+    Соединение передаётся явно, чтобы вызывающий код не коммитил изменение
+    до записи события: иначе лента может разойтись с данными. Ошибки не
+    проглатываются — откат делает вызывающий код вместе со всей транзакцией.
+    """
     if not board_id:
         return
-    try:
-        get_db().execute(
-            "INSERT INTO project_events (board_id, user_id, kind, text, created_at) VALUES (?,?,?,?,?)",
-            (board_id, actor_id(), kind, text, now_iso()),
-        )
-    except sqlite3.Error:
-        pass
+    (db or get_db()).execute(
+        "INSERT INTO project_events (board_id, user_id, kind, text, created_at) VALUES (?,?,?,?,?)",
+        (board_id, actor_id(), kind, text, now_iso()),
+    )
+
+
 
 
 def document_dir(board_id):
@@ -1669,9 +1673,9 @@ def rename_board(board_id):
     db.execute(f"UPDATE boards SET {set_clause} WHERE id=?", (*fields.values(), board_id))
     db.commit()
     if "name" in fields:
-        log_event(board_id, "project_renamed", f"Проект переименован в «{fields['name']}»")
+        log_event(board_id, "project_renamed", f"Проект переименован в «{fields['name']}»", db=db)
     if "description" in fields and fields["description"]:
-        log_event(board_id, "project_description", "Обновлено описание проекта")
+        log_event(board_id, "project_description", "Обновлено описание проекта", db=db)
     db.commit()
     row = db.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
     return jsonify(project_dict(row))
@@ -2101,8 +2105,7 @@ def set_project_sharing(board_id):
         "UPDATE boards SET docs_public=?, public_token=? WHERE id=?",
         (1 if is_public else 0, token, board_id),
     )
-    db.commit()
-    log_event(board_id, "sharing_changed", "Документация открыта по публичной ссылке" if is_public else "Публичная ссылка отключена")
+    log_event(board_id, "sharing_changed", "Документация открыта по публичной ссылке" if is_public else "Публичная ссылка отключена", db=db)
     db.commit()
     return jsonify(
         {
@@ -2137,9 +2140,8 @@ def create_project_update(board_id):
            VALUES (?,?,?,?,?,?,?)""",
         (board_id, actor_id(), title, data.get("text") or "", entry_date, ts, ts),
     )
-    db.commit()
     row = db.execute("SELECT * FROM project_updates WHERE id=?", (cur.lastrowid,)).fetchone()
-    log_event(board_id, "update_added", f"Обновление «{title}»")
+    log_event(board_id, "update_added", f"Обновление «{title}»", db=db)
     db.commit()
     return jsonify(project_update_dict(row)), 201
 
@@ -2172,8 +2174,7 @@ def update_project_update(update_id):
     fields["updated_at"] = now_iso()
     set_clause = ", ".join(f"{k}=?" for k in fields)
     db.execute(f"UPDATE project_updates SET {set_clause} WHERE id=?", (*fields.values(), update_id))
-    db.commit()
-    log_event(row["board_id"], "update_edited", f"Обновление «{fields.get('title', row['title'])}» изменено")
+    log_event(row["board_id"], "update_edited", f"Обновление «{fields.get('title', row['title'])}» изменено", db=db)
     db.commit()
     row = db.execute("SELECT * FROM project_updates WHERE id=?", (update_id,)).fetchone()
     return jsonify(project_update_dict(row))
@@ -2184,10 +2185,9 @@ def delete_project_update(update_id):
     db = get_db()
     row = db.execute("SELECT board_id, title FROM project_updates WHERE id=?", (update_id,)).fetchone()
     db.execute("DELETE FROM project_updates WHERE id=?", (update_id,))
-    db.commit()
     if row:
-        log_event(row["board_id"], "update_deleted", f"Обновление «{row['title']}» удалено")
-        db.commit()
+        log_event(row["board_id"], "update_deleted", f"Обновление «{row['title']}» удалено", db=db)
+    db.commit()
     return jsonify({"ok": True})
 
 
@@ -2382,8 +2382,7 @@ def rename_project_document(doc_id):
         "UPDATE project_documents SET filename=?, updated_at=? WHERE id=?",
         (new_name, now_iso(), doc_id),
     )
-    db.commit()
-    log_event(row["board_id"], "doc_renamed", f"Документ переименован: «{row['filename']}» → «{new_name}»")
+    log_event(row["board_id"], "doc_renamed", f"Документ переименован: «{row['filename']}» → «{new_name}»", db=db)
     db.commit()
     row = db.execute("SELECT * FROM project_documents WHERE id=?", (doc_id,)).fetchone()
     return jsonify(project_document_dict(row))
@@ -2395,12 +2394,11 @@ def delete_project_document(doc_id):
     row = db.execute("SELECT * FROM project_documents WHERE id=?", (doc_id,)).fetchone()
     if row:
         path = os.path.join(document_dir(row["board_id"]), row["stored_name"])
+        db.execute("DELETE FROM project_documents WHERE id=?", (doc_id,))
+        log_event(row["board_id"], "doc_deleted", f"Документ «{row['filename']}» удалён", db=db)
+        db.commit()
         if os.path.exists(path):
             os.remove(path)
-        db.execute("DELETE FROM project_documents WHERE id=?", (doc_id,))
-        db.commit()
-        log_event(row["board_id"], "doc_deleted", f"Документ «{row['filename']}» удалён")
-        db.commit()
     return jsonify({"ok": True})
 
 
@@ -2830,8 +2828,7 @@ def create_column():
         "INSERT INTO columns (board_id, name, position, is_done_state) VALUES (?,?,?,0)",
         (board_id, name, max_pos + 1),
     )
-    db.commit()
-    log_event(board_id, "column_created", f"Колонка «{name}» создана")
+    log_event(board_id, "column_created", f"Колонка «{name}» создана", db=db)
     db.commit()
     return jsonify({"id": cur.lastrowid, "name": name, "position": max_pos + 1}), 201
 
@@ -2844,11 +2841,10 @@ def rename_column(col_id):
         return jsonify({"error": "name обязателен"}), 400
     db = get_db()
     db.execute("UPDATE columns SET name=? WHERE id=?", (name, col_id))
-    db.commit()
     column = db.execute("SELECT board_id FROM columns WHERE id=?", (col_id,)).fetchone()
     if column:
-        log_event(column["board_id"], "column_renamed", f"Колонка переименована в «{name}»")
-        db.commit()
+        log_event(column["board_id"], "column_renamed", f"Колонка переименована в «{name}»", db=db)
+    db.commit()
     return jsonify({"ok": True})
 
 
@@ -2864,8 +2860,7 @@ def delete_column(col_id):
     if count > 0:
         return jsonify({"error": "Нельзя удалить колонку с задачами. Сначала перенесите их."}), 400
     db.execute("DELETE FROM columns WHERE id=?", (col_id,))
-    db.commit()
-    log_event(board_id, "column_deleted", f"Колонка «{name}» удалена")
+    log_event(board_id, "column_deleted", f"Колонка «{name}» удалена", db=db)
     db.commit()
     return jsonify({"ok": True})
 
@@ -2931,7 +2926,7 @@ def create_task():
         )
     db.commit()
     row = db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone()
-    log_event(board_id, "task_created", f"Задача «{title}» создана")
+    log_event(board_id, "task_created", f"Задача «{title}» создана", db=db)
     db.commit()
     return jsonify(task_dict(row)), 201
 
@@ -3104,6 +3099,7 @@ def create_next_recurring_task(db, task_id, source_column_id):
         task["board_id"],
         "task_created",
         f"Создан следующий повтор задачи «{task['title']}»",
+        db=db,
     )
     return next_task_id
 
@@ -3293,13 +3289,13 @@ def update_task(task_id):
         fields["updated_at"] = now_iso()
         set_clause = ", ".join(f"{k}=?" for k in fields)
         db.execute(f"UPDATE tasks SET {set_clause} WHERE id=?", (*fields.values(), task_id))
-        db.commit()
         if changed:
             log_event(
                 row["board_id"], "task_updated",
                 f"Задача «{row['title']}»: изменено — {changed}",
+                db=db,
             )
-            db.commit()
+        db.commit()
 
     row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     return jsonify(task_dict(row))
@@ -3312,14 +3308,13 @@ def delete_task(task_id):
     row = db.execute("SELECT board_id, title FROM tasks WHERE id=?", (task_id,)).fetchone()
     board_id = row["board_id"] if row else None
     title = row["title"] if row else ""
-    for a in atts:
-        path = os.path.join(ATTACH_DIR, a["stored_name"])
+    paths = [os.path.join(ATTACH_DIR, a["stored_name"]) for a in atts]
+    db.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+    log_event(board_id, "task_deleted", f"Задача «{title}» удалена", db=db)
+    db.commit()
+    for path in paths:
         if os.path.exists(path):
             os.remove(path)
-    db.execute("DELETE FROM tasks WHERE id=?", (task_id,))
-    db.commit()
-    log_event(board_id, "task_deleted", f"Задача «{title}» удалена")
-    db.commit()
     return jsonify({"ok": True})
 
 
@@ -3386,11 +3381,11 @@ def move_task(task_id):
     if old_board_id != new_board_id:
         target_board = db.execute("SELECT name FROM boards WHERE id=?", (new_board_id,)).fetchone()
         where = f"на доску «{target_board['name']}»" if target_board else "на другую доску"
-        log_event(old_board_id, "task_moved", f"Задача «{task['title']}» перенесена {where}")
+        log_event(old_board_id, "task_moved", f"Задача «{task['title']}» перенесена {where}", db=db)
     else:
         target = db.execute("SELECT name FROM columns WHERE id=?", (new_column_id,)).fetchone()
         where = f"в «{target['name']}»" if target else "в другую колонку"
-        log_event(old_board_id, "task_moved", f"Задача «{task['title']}» перенесена {where}")
+        log_event(old_board_id, "task_moved", f"Задача «{task['title']}» перенесена {where}", db=db)
     recurring_task_id = None
     if target_column["is_done_state"] and old_column and not old_column["is_done_state"]:
         recurring_task_id = create_next_recurring_task(db, task_id, old_column_id)
