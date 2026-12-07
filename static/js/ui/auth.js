@@ -4,14 +4,16 @@
 // Пока сессии нет, поверх приложения показывается экран входа:
 // доска в этот момент ещё не загружена, поэтому закрытые данные
 // не мелькают под формой. Первый запуск сразу открывает регистрацию —
-// первый аккаунт становится администратором.
+// первый аккаунт становится суперадминистратором.
 // ==========================================================
 
 import { API } from "../core/api.js";
 import { byId } from "../core/dom.js";
 import { hideModal, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { currentUser, isAdmin, setAppEdition } from "../domain/store.js";
+import {
+  currentUser, isPersonal, isSuperAdmin, setAppEdition,
+} from "../domain/store.js";
 
 let mode = "login";
 let needsSetup = false;
@@ -27,7 +29,7 @@ function applyMode() {
   const registering = mode === "register";
   byId("auth-sub").textContent = registering
     ? needsSetup
-      ? "Создайте учётную запись администратора"
+      ? "Создайте учётную запись супер админа"
       : "Заявка на доступ"
     : "Вход в приложение";
   byId("auth-name-field").hidden = !registering;
@@ -43,7 +45,7 @@ function applyMode() {
   byId("auth-switch").textContent = registering
     ? "У меня уже есть аккаунт"
     : "Запросить доступ";
-  byId("auth-switch").hidden = needsSetup;
+  byId("auth-switch").hidden = needsSetup || isPersonal();
   setMessage("auth-error", "");
   setMessage("auth-notice", "");
 }
@@ -64,7 +66,7 @@ async function submit(event) {
       registering ? { name, email, password } : { email, password },
     );
     if (registering && result?.pending) {
-      // Сессии ещё нет: администратор подтвердит заявку, и только тогда
+      // Сессии ещё нет: суперадминистратор подтвердит заявку, и только тогда
       // выбранный здесь пароль пустит в приложение.
       mode = "login";
       applyMode();
@@ -72,7 +74,7 @@ async function submit(event) {
       byId("auth-password").value = "";
       setMessage(
         "auth-notice",
-        "Заявка отправлена. Администратор подтвердит доступ — после этого можно войти с этим паролем.",
+        "Заявка отправлена. Супер админ подтвердит доступ — после этого можно войти с этим паролем.",
       );
       byId("auth-password").focus();
       return;
@@ -101,6 +103,14 @@ function bind() {
 export async function ensureAuthenticated() {
   const status = await API.get("/api/auth/status");
   setAppEdition(status.edition);
+  const productName = isPersonal() ? "QuestLog Personal" : "QuestLog Corporate";
+  document.title = productName;
+  byId("auth-title").textContent = productName;
+  byId("app-product-name").textContent = productName;
+  if (isPersonal()) {
+    if (!status.user) throw new Error("Не удалось создать локальный профиль Personal");
+    return status.user;
+  }
   if (status.authenticated) return status.user;
   needsSetup = Boolean(status.needs_setup);
   mode = needsSetup ? "register" : "login";
@@ -111,12 +121,20 @@ export async function ensureAuthenticated() {
   return null;
 }
 
-// Имя в подвале и кнопки, доступные только администратору.
+// Имя в подвале и кнопки, доступные только суперадминистратору.
 export function renderSessionUser() {
   byId("current-user-name").textContent = currentUser ? currentUser.name : "";
-  const admin = isAdmin();
-  byId("manage-users-btn").hidden = !admin;
-  byId("backup-open-btn").hidden = !admin;
+  const personal = isPersonal();
+  const superAdmin = isSuperAdmin();
+  byId("manage-users-btn").hidden = personal || !superAdmin;
+  byId("backup-open-btn").hidden = !superAdmin;
+  byId("change-password-btn").hidden = personal;
+  byId("logout-btn").hidden = personal;
+  byId("footer-logout-group").hidden = personal;
+  byId("identity-label-desktop").textContent =
+    personal ? "Локальный профиль:" : "Пользователь:";
+  byId("identity-label-mobile").textContent =
+    personal ? "Профиль" : "Вы вошли как";
 }
 
 async function submitPasswordChange(event) {

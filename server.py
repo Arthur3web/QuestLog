@@ -448,6 +448,43 @@ def migrate_db(conn):
     )
     _ensure_column(conn, "tasks", "recurrence", "recurrence TEXT NOT NULL DEFAULT 'none'")
     _ensure_column(conn, "tasks", "recurrence_day", "recurrence_day INTEGER")
+    existing_superadmins = conn.execute(
+        """SELECT id, is_active, approved_at FROM users
+           WHERE role='superadmin' ORDER BY id"""
+    ).fetchall()
+    active_superadmin = next(
+        (
+            row for row in existing_superadmins
+            if row["is_active"] and row["approved_at"] is not None
+        ),
+        None,
+    )
+    keep_superadmin_id = active_superadmin["id"] if active_superadmin else None
+    if keep_superadmin_id is None and not existing_superadmins:
+        initial_admin = conn.execute(
+            """SELECT id FROM users
+               WHERE role='admin' AND is_active=1 AND approved_at IS NOT NULL
+               ORDER BY id LIMIT 1"""
+        ).fetchone()
+        if initial_admin:
+            keep_superadmin_id = initial_admin["id"]
+    for row in existing_superadmins:
+        if row["id"] == keep_superadmin_id:
+            continue
+        fallback_role = (
+            "admin" if row["is_active"] and row["approved_at"] is not None else "member"
+        )
+        conn.execute(
+            "UPDATE users SET role=? WHERE id=?",
+            (fallback_role, row["id"]),
+        )
+    if keep_superadmin_id is not None and not any(
+        row["id"] == keep_superadmin_id for row in existing_superadmins
+    ):
+        conn.execute(
+            "UPDATE users SET role='superadmin' WHERE id=?",
+            (keep_superadmin_id,),
+        )
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS task_dependencies (
@@ -494,6 +531,16 @@ def migrate_db(conn):
             expires_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+        CREATE TABLE IF NOT EXISTS security_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_user_id INTEGER NOT NULL,
+            target_user_id INTEGER,
+            kind TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_security_events_created
+            ON security_events(created_at DESC, id DESC);
         CREATE TABLE IF NOT EXISTS board_memberships (
             board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -514,6 +561,10 @@ def migrate_db(conn):
         CREATE INDEX IF NOT EXISTS idx_board_invites_board
             ON board_invites(board_id, expires_at);
         """
+    )
+    conn.execute(
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_superadmin
+           ON users(role) WHERE role='superadmin'"""
     )
 
 
@@ -716,7 +767,7 @@ def user_dict(row):
 
 
 def account_dict(row):
-    """Учётная запись целиком — только для администратора."""
+    """Учётная запись целиком — только для суперадминистратора."""
     return {
         "id": row["id"],
         "name": row["name"],
@@ -910,6 +961,14 @@ def log_event(board_id, kind, text, db=None):
     )
 
 
+def log_security_event(db, kind, target_user_id=None, details=""):
+    user = current_user()
+    db.execute(
+        """INSERT INTO security_events
+           (actor_user_id, target_user_id, kind, details, created_at)
+           VALUES (?,?,?,?,?)""",
+        (user["id"], target_user_id, kind, details, now_iso()),
+    )
 
 
 def document_dir(board_id):
@@ -1538,7 +1597,7 @@ def _email_taken(db, email, exclude_id=None):
 def _insert_user(db, name, email, password_hash, role, color=None, approved=True):
     """Новая учётная запись; цвет по умолчанию — по кругу из палитры.
 
-    approved=False — заявка: до подтверждения администратором вход закрыт.
+    approved=False — заявка: до подтверждения суперадминистратором вход закрыт.
     """
     now = now_iso()
     if color is None:
@@ -1573,8 +1632,21 @@ def admin_required(view):
         user = current_user()
         if user is None:
             return jsonify({"error": "Требуется вход"}), 401
-        if user["role"] != "admin":
+        if user["role"] not in ("admin", "superadmin"):
             return jsonify({"error": "Действие доступно только администратору"}), 403
+        return view(*args, **kwargs)
+
+    return wrapper
+
+
+def superadmin_required(view):
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return jsonify({"error": "Требуется вход"}), 401
+        if user["role"] != "superadmin":
+            return jsonify({"error": "Действие доступно только супер админу"}), 403
         return view(*args, **kwargs)
 
     return wrapper
@@ -1584,20 +1656,30 @@ def admin_required(view):
 def auth_status():
     """Кто вошёл, нужен ли первый аккаунт и сколько ждёт заявок.
 
-    Счётчик заявок нужен администратору для отметки на кнопке
+    Счётчик заявок нужен суперадминистратору для отметки на кнопке
     «Пользователи»; остальным он не показывается.
     """
     user = current_user()
     db = get_db()
+    if APP_EDITION == "personal":
+        return jsonify(
+            {
+                "edition": APP_EDITION,
+                "authenticated": True,
+                "needs_setup": False,
+                "pending_users": 0,
+                "user": auth_user_dict(user),
+            }
+        )
     pending = 0
-    if user is not None and user["role"] == "admin":
+    if user is not None and user["role"] == "superadmin":
         pending = _pending_count(db)
     return jsonify(
         {
             "edition": APP_EDITION,
             "authenticated": user is not None,
             "needs_setup": not _has_account(db),
-            "pending_users": pending,
+            "pending_users": pending if APP_EDITION == "corporate" else 0,
             "user": auth_user_dict(user) if user else None,
         }
     )
@@ -1605,11 +1687,11 @@ def auth_status():
 
 @app.route("/api/auth/register", methods=["POST"])
 def register_account():
-    """Первый аккаунт становится администратором, остальные подают заявку.
+    """Первый аккаунт становится суперадминистратором, остальные подают заявку.
 
     Открытая регистрация выдавала доступ всем, кто открыл страницу, поэтому
-    новая учётная запись ждёт подтверждения администратора в панели
-    «Пользователи». Пароль человек выбирает сам, а администратору не
+    новая учётная запись ждёт подтверждения суперадминистратора в панели
+    «Пользователи». Пароль человек выбирает сам, а суперадминистратору не
     приходится его придумывать и передавать.
 
     В базе, созданной до появления входа, уже есть участник без пароля
@@ -1625,15 +1707,18 @@ def register_account():
         return jsonify({"error": problem}), 400
 
     db = get_db()
+    db.execute("BEGIN IMMEDIATE")
     if _email_taken(db, email):
+        db.rollback()
         return jsonify({"error": "Эта почта уже используется"}), 409
 
     first_account = not _has_account(db)
     if not first_account and _pending_count(db) >= MAX_PENDING_USERS:
+        db.rollback()
         return jsonify(
             {
                 "error": "Слишком много заявок ждут подтверждения; "
-                "попросите администратора разобрать их"
+                "попросите суперадминистратора разобрать их"
             }
         ), 429
 
@@ -1647,6 +1732,7 @@ def register_account():
         )
     )
     if delay:
+        db.rollback()
         return _too_many_attempts("регистрации", delay)
 
     # Хэшируем только после всех дешёвых проверок: иначе спам сжигал бы CPU.
@@ -1662,13 +1748,13 @@ def register_account():
     if legacy:
         user_id = legacy["id"]
         db.execute(
-            """UPDATE users SET name=?, email=?, password_hash=?, role='admin', is_active=1,
+            """UPDATE users SET name=?, email=?, password_hash=?, role='superadmin', is_active=1,
                       approved_at=?
                WHERE id=?""",
             (name, email, password_hash, now_iso(), user_id),
         )
     else:
-        user_id = _insert_user(db, name, email, password_hash, "admin")
+        user_id = _insert_user(db, name, email, password_hash, "superadmin")
     db.commit()
     row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return _auth_response(row, 201)
@@ -1699,9 +1785,9 @@ def login_account():
     # вход своей учёткой обнулял бы его и открывал новую пачку перебора.
     _reset_attempts(("login", email))
     if not row["approved_at"]:
-        return jsonify({"error": "Учётная запись ждёт подтверждения администратора"}), 403
+        return jsonify({"error": "Учётная запись ждёт подтверждения суперадминистратором"}), 403
     if not row["is_active"]:
-        return jsonify({"error": "Учётная запись отключена администратором"}), 403
+        return jsonify({"error": "Учётная запись отключена суперадминистратором"}), 403
     return _auth_response(row)
 
 
@@ -1799,7 +1885,7 @@ def cleanup_export_directories(max_age_seconds=12 * 60 * 60):
 
 
 @app.route("/api/backups", methods=["POST"])
-@admin_required
+@superadmin_required
 def download_backup():
     """Create a consistent, downloadable archive of the local application data."""
     cleanup_export_directories()
@@ -1822,7 +1908,7 @@ def download_backup():
 
 
 @app.route("/api/backups", methods=["GET"])
-@admin_required
+@superadmin_required
 def list_automatic_backups():
     backups = []
     with BACKUP_LOCK:
@@ -1841,7 +1927,7 @@ def list_automatic_backups():
 
 
 @app.route("/api/backups/restore", methods=["POST"])
-@admin_required
+@superadmin_required
 def restore_backup_api():
     uploaded = request.files.get("file")
     if uploaded is None:
@@ -4292,7 +4378,7 @@ def update_time_entry(entry_id):
 def list_users():
     """Список для выбора исполнителя: без почты и ролей.
 
-    Заявки не показываем: пока администратор не подтвердил доступ,
+    Заявки не показываем: пока суперадминистратор не подтвердил доступ,
     назначать на человека задачи не нужно.
     """
     db = get_db()
@@ -4319,29 +4405,55 @@ def list_users():
     return jsonify([user_dict(r) for r in rows])
 
 
-def _other_active_admins(db, user_id):
-    """Сколько администраторов со входом останется, если тронуть этого.
-
-    Неподтверждённая заявка с ролью admin не считается: войти она не может,
-    и опираться на неё, когда убирают последнего настоящего администратора,
-    нельзя.
-    """
+def _other_active_superadmins(db, user_id):
+    """Защита от потери последнего действующего Супер админа в старых данных."""
     return db.execute(
         """SELECT COUNT(*) c FROM users
-           WHERE role='admin' AND is_active=1 AND approved_at IS NOT NULL AND id != ?""",
+           WHERE role='superadmin' AND is_active=1 AND approved_at IS NOT NULL AND id != ?""",
         (user_id,),
     ).fetchone()["c"]
 
 
 @app.route("/api/admin/users", methods=["GET"])
-@admin_required
+@superadmin_required
 def admin_list_users():
     rows = get_db().execute("SELECT * FROM users ORDER BY id").fetchall()
     return jsonify([account_dict(r) for r in rows])
 
 
+@app.route("/api/admin/security-events", methods=["GET"])
+@superadmin_required
+def admin_list_security_events():
+    limit = request.args.get("limit", default=30, type=int) or 30
+    limit = max(1, min(limit, 100))
+    rows = get_db().execute(
+        """SELECT e.*, actor.name AS actor_name, target.name AS target_name
+             FROM security_events e
+             LEFT JOIN users actor ON actor.id=e.actor_user_id
+             LEFT JOIN users target ON target.id=e.target_user_id
+            ORDER BY e.created_at DESC, e.id DESC
+            LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    return jsonify(
+        [
+            {
+                "id": row["id"],
+                "actor_user_id": row["actor_user_id"],
+                "actor_name": row["actor_name"],
+                "target_user_id": row["target_user_id"],
+                "target_name": row["target_name"],
+                "kind": row["kind"],
+                "details": row["details"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    )
+
+
 @app.route("/api/admin/users", methods=["POST"])
-@admin_required
+@superadmin_required
 def admin_create_user():
     data = json_body()
     name = text_field(data, "name")
@@ -4352,7 +4464,9 @@ def admin_create_user():
     if problem:
         return jsonify({"error": problem}), 400
     if role not in ROLES:
-        return jsonify({"error": "Неизвестная роль"}), 400
+        return jsonify(
+            {"error": "Создавать можно только учётные записи участника или администратора"}
+        ), 400
 
     db = get_db()
     if _email_taken(db, email):
@@ -4360,13 +4474,14 @@ def admin_create_user():
     user_id = _insert_user(
         db, name, email, hash_password(password), role, safe_color(data.get("color"), None)
     )
+    log_security_event(db, "user_created", user_id, role)
     db.commit()
     row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return jsonify(account_dict(row)), 201
 
 
 @app.route("/api/admin/users/<int:user_id>/approve", methods=["POST"])
-@admin_required
+@superadmin_required
 def admin_approve_user(user_id):
     """Подтвердить заявку: после этого человек войдёт своим паролем."""
     db = get_db()
@@ -4375,13 +4490,14 @@ def admin_approve_user(user_id):
         return jsonify({"error": "Пользователь не найден"}), 404
     if not row["approved_at"]:
         db.execute("UPDATE users SET approved_at=? WHERE id=?", (now_iso(), user_id))
+        log_security_event(db, "user_approved", user_id)
         db.commit()
         row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return jsonify(account_dict(row))
 
 
 @app.route("/api/admin/users/<int:user_id>", methods=["PUT"])
-@admin_required
+@superadmin_required
 def admin_update_user(user_id):
     data = json_body()
     db = get_db()
@@ -4406,7 +4522,9 @@ def admin_update_user(user_id):
         fields["email"] = email
     if "role" in data:
         if data["role"] not in ROLES:
-            return jsonify({"error": "Неизвестная роль"}), 400
+            return jsonify(
+                {"error": "Супер админа нельзя назначить из списка ролей"}
+            ), 400
         fields["role"] = data["role"]
     if "is_active" in data:
         if not isinstance(data["is_active"], bool):
@@ -4423,24 +4541,103 @@ def admin_update_user(user_id):
         if "role" in fields and fields["role"] != row["role"]:
             return jsonify({"error": "Нельзя изменить свою роль"}), 400
 
-    loses_admin = row["role"] == "admin" and bool(row["is_active"]) and (
-        fields.get("role", row["role"]) != "admin"
+    loses_superadmin = row["role"] == "superadmin" and bool(row["is_active"]) and (
+        fields.get("role", row["role"]) != "superadmin"
         or not fields.get("is_active", row["is_active"])
     )
-    if loses_admin and not _other_active_admins(db, user_id):
-        return jsonify({"error": "Нельзя оставить систему без администратора"}), 400
+    if loses_superadmin and not _other_active_superadmins(db, user_id):
+        return jsonify({"error": "Нельзя оставить систему без суперадминистратора"}), 400
 
     set_clause = ", ".join(f"{k}=?" for k in fields)
     db.execute(f"UPDATE users SET {set_clause} WHERE id=?", (*fields.values(), user_id))
-    if fields.get("is_active") == 0:
+    if "role" in fields and fields["role"] != row["role"]:
+        log_security_event(
+            db, "role_changed", user_id, f"{row['role']}:{fields['role']}"
+        )
+    if fields.get("is_active") == 0 and row["is_active"]:
         db.execute("DELETE FROM auth_sessions WHERE user_id=?", (user_id,))
+        log_security_event(db, "user_deactivated", user_id)
+    elif fields.get("is_active") == 1 and not row["is_active"]:
+        log_security_event(db, "user_activated", user_id)
     db.commit()
     row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return jsonify(account_dict(row))
 
 
+@app.route("/api/admin/superadmin/transfer", methods=["POST"])
+@superadmin_required
+def admin_transfer_superadmin():
+    data = json_body()
+    target_user_id = data.get("target_user_id")
+    if type(target_user_id) is not int or target_user_id <= 0:
+        return jsonify({"error": "Выберите учётную запись"}), 400
+    password = text_field(data, "current_password", strip=False)
+    actor_id_value = current_user()["id"]
+    attempt_slot = ("superadmin-transfer", actor_id_value)
+    delay = _reserve_attempt(attempt_slot, PASSWORD_ATTEMPT_LIMIT)
+    if delay:
+        return _too_many_attempts("передачи полномочий", delay)
+
+    db = get_db()
+    db.execute("BEGIN IMMEDIATE")
+    actor = db.execute(
+        "SELECT * FROM users WHERE id=? AND role='superadmin' AND is_active=1 AND approved_at IS NOT NULL",
+        (actor_id_value,),
+    ).fetchone()
+    if not actor:
+        db.rollback()
+        return jsonify({"error": "Передать права может только действующий Супер админ"}), 403
+    if not verify_password(password, actor["password_hash"]):
+        db.rollback()
+        return jsonify({"error": "Текущий пароль неверен"}), 403
+    target = db.execute(
+        "SELECT * FROM users WHERE id=?",
+        (target_user_id,),
+    ).fetchone()
+    if not target:
+        db.rollback()
+        return jsonify({"error": "Пользователь не найден"}), 404
+    if target_user_id == actor_id_value:
+        db.rollback()
+        return jsonify({"error": "Вы уже являетесь Супер админом"}), 400
+    if (
+        target["role"] not in ROLES
+        or not target["is_active"]
+        or target["approved_at"] is None
+        or not target["email"]
+        or not target["password_hash"]
+    ):
+        db.rollback()
+        return jsonify(
+            {
+                "error": (
+                    "Передать права можно только активной подтверждённой учётной записи "
+                    "с почтой и паролем"
+                )
+            }
+        ), 400
+
+    db.execute("UPDATE users SET role='admin' WHERE id=?", (actor_id_value,))
+    promoted = db.execute(
+        """UPDATE users SET role='superadmin'
+           WHERE id=? AND role IN ('admin', 'member')
+             AND is_active=1 AND approved_at IS NOT NULL""",
+        (target_user_id,),
+    )
+    if promoted.rowcount != 1:
+        db.rollback()
+        return jsonify({"error": "Не удалось передать права; обновите список пользователей"}), 409
+    db.execute("DELETE FROM auth_sessions WHERE user_id=?", (target_user_id,))
+    log_security_event(
+        db, "superadmin_transferred", target_user_id, "Передача полномочий подтверждена паролем"
+    )
+    db.commit()
+    _reset_attempts(attempt_slot)
+    return jsonify({"ok": True, "role": "admin", "target_user_id": target_user_id})
+
+
 @app.route("/api/admin/users/<int:user_id>/password", methods=["POST"])
-@admin_required
+@superadmin_required
 def admin_reset_password(user_id):
     data = json_body()
     password = text_field(data, "password", strip=False)
@@ -4454,14 +4651,15 @@ def admin_reset_password(user_id):
         return jsonify(
             {"error": "Свой пароль меняется через «Сменить пароль»"}
         ), 400
-    # Старые сессии больше не действуют: пароль сменил администратор.
+    # Старые сессии больше не действуют: пароль сменил суперадминистратор.
     _store_password(db, user_id, password)
+    log_security_event(db, "password_reset", user_id)
     db.commit()
     return jsonify({"ok": True})
 
 
 @app.route("/api/admin/users/<int:user_id>", methods=["DELETE"])
-@admin_required
+@superadmin_required
 def admin_delete_user(user_id):
     me = current_user()
     db = get_db()
@@ -4470,8 +4668,9 @@ def admin_delete_user(user_id):
         return jsonify({"error": "Пользователь не найден"}), 404
     if user_id == me["id"]:
         return jsonify({"error": "Нельзя удалить свою учётную запись"}), 400
-    if row["role"] == "admin" and row["is_active"] and not _other_active_admins(db, user_id):
-        return jsonify({"error": "Нельзя оставить систему без администратора"}), 400
+    if row["role"] == "superadmin" and row["is_active"] and not _other_active_superadmins(db, user_id):
+        return jsonify({"error": "Нельзя оставить систему без суперадминистратора"}), 400
+    log_security_event(db, "user_deleted", user_id)
     db.execute("UPDATE tasks SET assignee_id=NULL WHERE assignee_id=?", (user_id,))
     db.execute("UPDATE comments SET user_id=NULL WHERE user_id=?", (user_id,))
     db.execute("UPDATE project_updates SET user_id=NULL WHERE user_id=?", (user_id,))

@@ -1,7 +1,7 @@
 """Вход, регистрация, роли и защита API.
 
 До первой регистрации база отвечает needs_setup: это обычный первый запуск.
-Первый аккаунт становится администратором, следующие — участниками.
+Первый аккаунт становится суперадминистратором, следующие — участниками.
 """
 
 import io
@@ -55,13 +55,49 @@ def test_public_endpoints_stay_open(bare_client):
 def test_registration_signs_in_and_closes_setup(bare_client):
     response = register(bare_client, ADMIN)
     assert response.status_code == 201
-    assert response.get_json()["user"]["role"] == "admin"
+    assert response.get_json()["user"]["role"] == "superadmin"
     assert bare_client.get("/api/boards").status_code == 200
 
     status = bare_client.get("/api/auth/status").get_json()
     assert status["authenticated"] is True
     assert status["needs_setup"] is False
     assert status["user"]["email"] == ADMIN["email"]
+
+
+def test_personal_edition_starts_without_account_setup(personal_client):
+    status = personal_client.get("/api/auth/status").get_json()
+    assert status["edition"] == "personal"
+    assert status["authenticated"] is True
+    assert status["needs_setup"] is False
+    assert status["user"]["role"] == "superadmin"
+    assert status["user"]["name"] == "Я"
+    assert personal_client.get("/api/boards").status_code == 200
+    assert [user["name"] for user in personal_client.get("/api/users").get_json()] == [
+        "Я"
+    ]
+    for path in ("/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/password"):
+        assert personal_client.post(path, json={}).status_code == 404
+    assert personal_client.get("/api/admin/users").status_code == 404
+    assert personal_client.get("/api/update").status_code == 404
+
+
+def test_personal_edition_excludes_older_team_accounts(
+    client, make_user, board, monkeypatch
+):
+    member = make_user(name="Сотрудник")
+    board_id, _ = board
+    monkeypatch.setattr(server, "APP_EDITION", "personal")
+    owner_name = client.get("/api/auth/status").get_json()["user"]["name"]
+
+    assert [user["name"] for user in client.get("/api/users").get_json()] == [
+        owner_name
+    ]
+    state = client.get(f"/api/state?board_id={board_id}").get_json()
+    assert [user["name"] for user in state["users"]] == [owner_name]
+    assert client.get(f"/api/boards/{board_id}/members").status_code == 404
+    assert client.get("/api/board-invites/example/accept").status_code == 404
+    member_client = server.app.test_client()
+    assert login(member_client, member["email"], MEMBER["password"]).status_code == 404
 
 
 def test_first_account_claims_existing_participant(bare_client):
@@ -86,6 +122,8 @@ def test_second_registration_waits_for_approval(bare_client):
     assert pending["role"] == "member"
     # Пока доступа нет, заявку не предлагают исполнителем и не пускают внутрь.
     assert "Мария" not in [u["name"] for u in bare_client.get("/api/users").get_json()]
+    state_users = bare_client.get("/api/state").get_json()["users"]
+    assert "Мария" not in [u["name"] for u in state_users]
     member = server.app.test_client()
     blocked = login(member, MEMBER["email"], MEMBER["password"])
     assert blocked.status_code == 403
@@ -95,6 +133,8 @@ def test_second_registration_waits_for_approval(bare_client):
     approved = bare_client.post(f"/api/admin/users/{pending['id']}/approve")
     assert approved.status_code == 200
     assert approved.get_json()["is_pending"] is False
+    state_users = bare_client.get("/api/state").get_json()["users"]
+    assert "Мария" in [u["name"] for u in state_users]
     assert login(member, MEMBER["email"], MEMBER["password"]).status_code == 200
     assert member.get("/api/boards").status_code == 200
 
@@ -335,7 +375,7 @@ def test_parallel_first_registrations_create_one_admin(bare_client, monkeypatch)
 
     assert len(rows) == 2, "обе регистрации сохранены"
     assert {row[0] for row in rows} == {account["email"] for account in accounts}
-    assert len([row for row in rows if row[1] == "admin"]) == 1
+    assert len([row for row in rows if row[1] == "superadmin"]) == 1
     assert len([row for row in rows if row[2] is None]) == 1
 
 
@@ -775,10 +815,18 @@ def test_member_cannot_manage_users_or_restore_backup(bare_client):
     member = server.app.test_client()
     assert login(member, MEMBER["email"], MEMBER["password"]).status_code == 200
     assert member.get("/api/admin/users").status_code == 403
+    assert member.get("/api/admin/security-events").status_code == 403
     assert member.post("/api/admin/users", json={**MEMBER, "email": "x@example.com"}).status_code == 403
     assert member.post(f"/api/admin/users/{member_id}/approve").status_code == 403
     assert member.put(f"/api/admin/users/{member_id}", json={"role": "admin"}).status_code == 403
     assert member.delete(f"/api/admin/users/{member_id}").status_code == 403
+    board_id = bare_client.get("/api/boards").get_json()[0]["id"]
+    own_board = member.post("/api/boards", json={"name": "Моя доска"})
+    assert own_board.status_code == 201
+    assert own_board.get_json()["can_manage"] is True
+    assert member.put(
+        f"/api/boards/{board_id}", json={"name": "Новое название"}
+    ).status_code == 403
     restore = member.post(
         "/api/backups/restore",
         data={"file": (io.BytesIO(b"PK\x03\x04broken"), "backup.zip")},
@@ -789,7 +837,7 @@ def test_member_cannot_manage_users_or_restore_backup(bare_client):
     assert member.get("/api/boards").status_code == 200
 
 
-def test_admin_resets_password_and_revokes_sessions(bare_client):
+def test_superadmin_resets_password_and_revokes_sessions(bare_client):
     register(bare_client, ADMIN)
     member = bare_client.post("/api/admin/users", json=MEMBER).get_json()
 
@@ -817,14 +865,13 @@ def test_deactivated_user_cannot_sign_in(bare_client):
     assert "отключена" in response.get_json()["error"]
 
 
-def test_last_admin_cannot_be_demoted_deactivated_or_deleted(client, admin_id):
+def test_last_superadmin_cannot_be_demoted_deactivated_or_deleted(client, admin_id):
     assert client.put(f"/api/admin/users/{admin_id}", json={"role": "member"}).status_code == 400
     assert client.put(f"/api/admin/users/{admin_id}", json={"is_active": False}).status_code == 400
     assert client.delete(f"/api/admin/users/{admin_id}").status_code == 400
 
 
-def test_pending_admin_does_not_count_as_active_admin(bare_client):
-    """Заявку с ролью admin нельзя учитывать как живого администратора."""
+def test_pending_account_cannot_be_promoted_to_superadmin(bare_client):
     register(bare_client, ADMIN)
     register(bare_client, MEMBER)
     pending = next(
@@ -832,16 +879,25 @@ def test_pending_admin_does_not_count_as_active_admin(bare_client):
         for u in bare_client.get("/api/admin/users").get_json()
         if u["email"] == MEMBER["email"]
     )
-    assert (
-        bare_client.put(
-            f"/api/admin/users/{pending['id']}", json={"role": "admin"}
-        ).status_code
-        == 200
+    response = bare_client.put(
+        f"/api/admin/users/{pending['id']}", json={"role": "superadmin"}
     )
+    assert response.status_code == 400
+    assert bare_client.post(
+        "/api/admin/users",
+        json={**MEMBER, "email": "second-superadmin@example.com", "role": "superadmin"},
+    ).status_code == 400
 
     admin_id = bare_client.get("/api/auth/status").get_json()["user"]["id"]
     with server.app.app_context():
-        assert server._other_active_admins(server.get_db(), admin_id) == 0
+        db = server.get_db()
+        assert server._other_active_superadmins(db, admin_id) == 0
+        assert db.execute(
+            "SELECT role FROM users WHERE id=?", (pending["id"],)
+        ).fetchone()["role"] == "member"
+        assert db.execute(
+            "SELECT COUNT(*) FROM users WHERE role='superadmin'"
+        ).fetchone()[0] == 1
 
 
 def test_second_admin_allows_demoting_another_admin(client, make_user):
@@ -854,7 +910,7 @@ def test_second_admin_allows_demoting_another_admin(client, make_user):
     )
 
 
-def test_admin_cannot_change_own_role_with_another_admin(client, admin_id, make_user):
+def test_superadmin_cannot_change_own_role(client, admin_id, make_user):
     make_user("Второй", role="admin")
 
     role = client.put(f"/api/admin/users/{admin_id}", json={"role": "member"})
@@ -864,10 +920,10 @@ def test_admin_cannot_change_own_role_with_another_admin(client, admin_id, make_
     me = next(
         user for user in client.get("/api/admin/users").get_json() if user["id"] == admin_id
     )
-    assert me["role"] == "admin"
+    assert me["role"] == "superadmin"
 
 
-def test_admin_cannot_reset_own_password_via_admin_api(
+def test_superadmin_cannot_reset_own_password_via_admin_api(
     client, admin_id, make_user
 ):
     make_user("Второй", role="admin")
@@ -889,9 +945,7 @@ def test_admin_cannot_reset_own_password_via_admin_api(
     )
 
 
-def test_admin_cannot_deactivate_or_delete_self_with_another_admin(
-    client, admin_id, make_user
-):
+def test_superadmin_cannot_deactivate_or_delete_self(client, admin_id, make_user):
     make_user("Второй", role="admin")
 
     deactivate = client.put(f"/api/admin/users/{admin_id}", json={"is_active": False})
@@ -908,7 +962,7 @@ def test_admin_cannot_deactivate_or_delete_self_with_another_admin(
     assert me["is_active"] is True
 
 
-def test_admin_promotes_member_and_changes_name(client, make_user):
+def test_superadmin_promotes_member_and_changes_name(client, make_user):
     member = make_user("Мария")
     updated = client.put(
         f"/api/admin/users/{member['id']}", json={"role": "admin", "name": "Мария П."}
@@ -916,12 +970,109 @@ def test_admin_promotes_member_and_changes_name(client, make_user):
     assert updated.status_code == 200
     assert updated.get_json()["role"] == "admin"
     assert updated.get_json()["name"] == "Мария П."
+    promoted = client.put(
+        f"/api/admin/users/{member['id']}", json={"role": "superadmin"}
+    )
+    assert promoted.status_code == 400
+    assert "нельзя назначить" in promoted.get_json()["error"].lower()
+    assert next(
+        user for user in client.get("/api/admin/users").get_json()
+        if user["id"] == member["id"]
+    )["role"] == "admin"
     assert client.put(f"/api/admin/users/{member['id']}", json={"role": "owner"}).status_code == 400
     assert client.put("/api/admin/users/999999", json={"role": "member"}).status_code == 404
 
 
+def test_superadmin_transfer_requires_password_and_revokes_target_sessions(
+    client, make_user, admin_id
+):
+    target = make_user("Новый Супер админ")
+    target_client = server.app.test_client()
+    assert login(target_client, target["email"], MEMBER["password"]).status_code == 200
+
+    rejected = client.post(
+        "/api/admin/superadmin/transfer",
+        json={"target_user_id": target["id"], "current_password": "wrong-password"},
+    )
+    assert rejected.status_code == 403
+    assert client.get("/api/auth/status").get_json()["user"]["role"] == "superadmin"
+
+    transferred = client.post(
+        "/api/admin/superadmin/transfer",
+        json={
+            "target_user_id": target["id"],
+            "current_password": ADMIN["password"],
+        },
+    )
+    assert transferred.status_code == 200
+    assert client.get("/api/auth/status").get_json()["user"]["role"] == "admin"
+    assert client.get("/api/admin/users").status_code == 403
+    assert target_client.get("/api/boards").status_code == 401
+
+    new_superadmin = server.app.test_client()
+    assert login(new_superadmin, target["email"], MEMBER["password"]).status_code == 200
+    assert new_superadmin.get("/api/auth/status").get_json()["user"]["role"] == "superadmin"
+    assert new_superadmin.get("/api/admin/users").status_code == 200
+    events = new_superadmin.get("/api/admin/security-events")
+    assert events.status_code == 200
+    assert events.get_json()[0]["kind"] == "superadmin_transferred"
+    with server.app.app_context():
+        db = server.get_db()
+        assert db.execute(
+            "SELECT COUNT(*) FROM users WHERE role='superadmin'"
+        ).fetchone()[0] == 1
+        event = db.execute(
+            """SELECT actor_user_id, target_user_id, kind FROM security_events
+               ORDER BY id DESC LIMIT 1"""
+        ).fetchone()
+        assert (event["actor_user_id"], event["target_user_id"], event["kind"]) == (
+            admin_id,
+            target["id"],
+            "superadmin_transferred",
+        )
+
+
+def test_superadmin_transfer_rejects_pending_and_inactive_accounts(client, make_user):
+    pending_client = server.app.test_client()
+    pending_account = {
+        "name": "Ожидающий",
+        "email": "pending-transfer@example.com",
+        "password": MEMBER["password"],
+    }
+    assert register(pending_client, pending_account).status_code == 202
+    pending = next(
+        user for user in client.get("/api/admin/users").get_json()
+        if user["email"] == pending_account["email"]
+    )
+    inactive = make_user("Отключённый")
+    assert client.put(
+        f"/api/admin/users/{inactive['id']}", json={"is_active": False}
+    ).status_code == 200
+    with server.app.app_context():
+        db = server.get_db()
+        legacy_id = server._insert_user(
+            db, "Без пароля", None, "", "member", approved=True
+        )
+        db.commit()
+        legacy = db.execute(
+            "SELECT id FROM users WHERE id=?", (legacy_id,)
+        ).fetchone()
+
+    for target in (pending, inactive, legacy):
+        response = client.post(
+            "/api/admin/superadmin/transfer",
+            json={
+                "target_user_id": target["id"],
+                "current_password": ADMIN["password"],
+            },
+        )
+        assert response.status_code == 400
+    assert client.get("/api/auth/status").get_json()["user"]["role"] == "superadmin"
+    assert client.get("/api/admin/users").status_code == 200
+
+
 def test_member_cannot_change_public_link(client, board, make_user):
-    """Публичная ссылка выкладывает документацию наружу — решает администратор."""
+    """Публичную ссылку, раскрывающую данные, может менять только суперадмин."""
     board_id, _ = board
     member_account = make_user("Мария")
     member = server.app.test_client()
@@ -937,6 +1088,74 @@ def test_member_cannot_change_public_link(client, board, make_user):
     assert client.put(
         f"/api/boards/{board_id}/sharing", json={"is_public": True}
     ).status_code == 200
+
+
+def test_admin_cannot_manage_access_or_public_sharing(client, board, make_user):
+    board_id, _ = board
+    admin_account = make_user("Администратор проекта", role="admin")
+    admin = server.app.test_client()
+    assert login(admin, admin_account["email"], ADMIN["password"]).status_code == 200
+
+    assert admin.get("/api/admin/users").status_code == 403
+    assert admin.post("/api/backups").status_code == 403
+    assert admin.put(
+        f"/api/boards/{board_id}/sharing", json={"is_public": True}
+    ).status_code == 200
+    created_board = admin.post("/api/boards", json={"name": "Доска команды"})
+    assert created_board.status_code == 201
+    assert admin.put(
+        f"/api/boards/{board_id}", json={"name": "Переименованный проект"}
+    ).status_code == 200
+    assert admin.post(f"/api/boards/{board_id}/invites", json={}).status_code == 201
+    assert admin.delete(f"/api/boards/{board_id}/invites").status_code == 200
+    assert admin.put(
+        f"/api/boards/{board_id}/archive", json={"archived": True}
+    ).status_code == 200
+
+
+def test_existing_admin_migration_promotes_oldest_active_admin(client, make_user, admin_id):
+    later_admin = make_user("Второй администратор", role="admin")
+    with server.app.app_context():
+        db = server.get_db()
+        db.execute(
+            "UPDATE users SET role='admin' WHERE id=?",
+            (admin_id,),
+        )
+        server.migrate_db(db)
+        roles = db.execute(
+            "SELECT id, role FROM users WHERE id IN (?, ?)",
+            (admin_id, later_admin["id"]),
+        ).fetchall()
+
+    assert [(row["id"], row["role"]) for row in roles] == [
+        (admin_id, "superadmin"),
+        (later_admin["id"], "admin"),
+    ]
+
+
+def test_migration_keeps_only_one_active_superadmin(client, make_user, admin_id):
+    second_admin = make_user("Второй супер админ", role="admin")
+    with server.app.app_context():
+        db = server.get_db()
+        db.execute("DROP INDEX idx_users_single_superadmin")
+        db.execute(
+            "UPDATE users SET role='superadmin' WHERE id=?",
+            (second_admin["id"],),
+        )
+        server.migrate_db(db)
+        roles = db.execute(
+            "SELECT id, role FROM users WHERE id IN (?, ?) ORDER BY id",
+            (admin_id, second_admin["id"]),
+        ).fetchall()
+        index = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_users_single_superadmin'"
+        ).fetchone()
+
+    assert [(row["id"], row["role"]) for row in roles] == [
+        (admin_id, "superadmin"),
+        (second_admin["id"], "admin"),
+    ]
+    assert index is not None
 
 
 def test_public_project_docs_stay_open_without_login(client, board):

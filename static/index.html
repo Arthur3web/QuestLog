@@ -410,7 +410,7 @@
 
 <div id="mobile-tools-backdrop" class="mobile-tools-backdrop" hidden></div>
 <footer class="footer-bar">
-  <span class="footer-brand">QuestLog<span id="app-version" class="footer-version" title="Какая сборка запущена"></span></span>
+  <span class="footer-brand"><span id="app-product-name">QuestLog</span><span id="app-version" class="footer-version" title="Какая сборка запущена"></span></span>
   <button id="mobile-tools-toggle" class="mobile-tools-toggle" type="button"
           aria-expanded="false" aria-controls="mobile-tools-panel" aria-label="Дополнительные действия">
     <span>Ещё</span><span data-icon="chevronDown" aria-hidden="true"></span>
@@ -428,8 +428,8 @@
         <h3 id="mobile-settings-heading" class="mobile-tools-group-title">Настройки</h3>
         <div class="mobile-setting-grid">
           <div class="mobile-setting-field identity-field">
-            <span class="setting-label-desktop">Пользователь:</span>
-            <span class="setting-label-mobile">Вы вошли как</span>
+            <span id="identity-label-desktop" class="setting-label-desktop">Пользователь:</span>
+            <span id="identity-label-mobile" class="setting-label-mobile">Вы вошли как</span>
             <span id="current-user-name" class="current-user-name"></span>
           </div>
           <div class="mobile-setting-field theme-field" role="group" aria-labelledby="theme-select-label">
@@ -445,12 +445,14 @@
         <h3 id="mobile-actions-heading" class="mobile-tools-group-title">Действия</h3>
         <div class="footer-right" id="footer-actions">
           <button id="my-tasks-btn" class="icon-btn" title="Показать только мои задачи (Alt+M)">Мои задачи</button>
-          <button id="manage-users-btn" class="icon-btn" type="button" title="Пользователи и роли" hidden>Пользователи<span id="pending-users-badge" class="pending-badge" hidden></span></button>
-          <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление" hidden>Резервные копии</button>
+          <button id="manage-users-btn" class="icon-btn" type="button" title="Пользователи и роли — Супер админ" hidden>Пользователи<span id="pending-users-badge" class="pending-badge" hidden></span></button>
+          <button id="backup-open-btn" class="icon-btn" type="button" title="Резервное копирование и восстановление — Супер админ" hidden>Резервные копии</button>
           <button id="change-password-btn" class="icon-btn" type="button" title="Сменить свой пароль">Сменить пароль</button>
-          <button id="logout-btn" class="icon-btn" type="button" title="Выйти из аккаунта">Выйти</button>
         </div>
       </section>
+      <div id="footer-logout-group" class="footer-logout-group">
+        <button id="logout-btn" class="icon-btn" type="button" title="Выйти из аккаунта"><span data-icon="logout" aria-hidden="true"></span>Выйти из аккаунта</button>
+      </div>
     </div>
   </section>
 </footer>
@@ -641,7 +643,7 @@
   </div>
 </div>
 
-<!-- Пользователи и роли. Открывается только администратором. -->
+<!-- Пользователи и роли. Открывается только Супер админом. -->
 <div id="users-modal" class="modal-overlay hidden">
   <div class="modal users-modal" role="dialog" aria-modal="true" aria-labelledby="users-heading" data-header-accent>
     <div class="modal-header">
@@ -678,7 +680,33 @@
           <button id="user-create-submit" class="btn-primary" type="submit">Создать</button>
         </div>
       </form>
-      <p class="hint-text">Пароль нельзя посмотреть: администратор задаёт новый, и старые сессии пользователя после этого закрываются. Свой пароль каждый меняет сам кнопкой «Сменить пароль» в нижней панели. Свою роль, отключение и удаление своей учётной записи через эту панель изменить нельзя.</p>
+      <details id="superadmin-transfer-section" class="user-advanced-details" hidden>
+        <summary>Передача прав Супер админа</summary>
+        <form id="superadmin-transfer-form" class="user-transfer-form">
+          <div class="user-create-grid">
+            <label class="tm-field">
+              <span>Новый Супер админ</span>
+              <select id="superadmin-transfer-target" required>
+                <option value="">Выберите пользователя</option>
+              </select>
+            </label>
+            <label class="tm-field">
+              <span>Ваш текущий пароль</span>
+              <input id="superadmin-transfer-password" type="password" autocomplete="current-password" required>
+            </label>
+          </div>
+          <p class="hint-text">После передачи ваша роль станет «Администратор», а активные сеансы нового Супер админа будут закрыты.</p>
+          <div class="user-create-actions">
+            <button id="superadmin-transfer-submit" class="btn-primary" type="submit">Передать права</button>
+          </div>
+        </form>
+      </details>
+      <section class="user-create-form" aria-labelledby="security-events-heading">
+        <h4 id="security-events-heading">История действий с учётными записями</h4>
+        <p class="hint-text">Показываются последние 30 изменений пользователей и их ролей; входы в систему здесь не записываются.</p>
+        <div id="security-events-list" class="users-list"></div>
+      </section>
+      <p class="hint-text">Пароль нельзя посмотреть: Супер админ задаёт новый, и старые сессии пользователя после этого закрываются. Свою роль, отключение и удаление своей учётной записи через эту панель изменить нельзя. Назначить Супер админа обычным выбором роли нельзя.</p>
     </div>
   </div>
 </div>

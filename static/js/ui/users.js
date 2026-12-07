@@ -2,7 +2,7 @@
 // Панель пользователей: заявки, роли, отключение, пароли и удаление.
 //
 // Новые учётные записи появляются здесь как заявки: до подтверждения
-// администратором войти нельзя. Открывается только администратором
+// суперадминистратором войти нельзя. Открывается только суперадминистратором
 // (кнопка скрыта остальным), а окончательное решение всё равно
 // принимает сервер: здесь интерфейс, а не защита.
 // ==========================================================
@@ -11,7 +11,7 @@ import { API } from "../core/api.js";
 import { byId, escapeHtml, initials } from "../core/dom.js";
 import { confirmDialog, showModal } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { currentUser } from "../domain/store.js";
+import { currentUser, isSuperAdmin } from "../domain/store.js";
 import { loadState } from "../domain/state-loader.js";
 import { destroySelect, enhanceSelect, syncSelect } from "./select-picker.js";
 
@@ -19,6 +19,23 @@ const ROLES = [
   ["member", "Участник"],
   ["admin", "Администратор"],
 ];
+
+const ROLE_LABELS = {
+  member: "Участник",
+  admin: "Администратор",
+  superadmin: "Супер админ",
+};
+
+const SECURITY_EVENT_LABELS = {
+  user_created: "Создан пользователь",
+  user_approved: "Подтверждена заявка",
+  role_changed: "Изменена роль",
+  user_deactivated: "Отключена учётная запись",
+  user_activated: "Включена учётная запись",
+  user_deleted: "Удалена учётная запись",
+  password_reset: "Сброшен пароль",
+  superadmin_transferred: "Переданы права Супер админа",
+};
 
 const PENDING_REFRESH_MS = 60_000;
 
@@ -95,9 +112,11 @@ function accountBlock(user) {
     <div class="user-row">
       ${identity(user, isSelf ? " — это вы" : "")}
       <span class="user-state${user.is_active ? "" : " off"}">${user.is_active ? "Активен" : "Отключён"}</span>
-      <select id="user-role-${user.id}" class="user-role-select" aria-label="Роль ${escapeHtml(user.name)}" ${isSelf ? "disabled" : ""}>
-        ${roleOptions(user.role)}
-      </select>
+      ${isSelf
+        ? '<span class="user-state">Супер админ</span>'
+        : `<select id="user-role-${user.id}" class="user-role-select" aria-label="Роль ${escapeHtml(user.name)}">
+            ${roleOptions(user.role)}
+          </select>`}
       ${isSelf ? "" : `<button class="btn-secondary user-toggle" type="button">${user.is_active ? "Отключить" : "Включить"}</button>`}
       ${canResetPassword ? '<button class="btn-secondary user-reset" type="button">Пароль</button>' : ""}
       ${isSelf ? "" : `<button class="btn-delete user-delete" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(user.name)}">Удалить</button>`}
@@ -112,10 +131,12 @@ function accountBlock(user) {
   `;
 
   const roleSelect = block.querySelector(".user-role-select");
-  enhanceSelect(roleSelect);
-  roleSelect.addEventListener("change", event => {
-    saveUser(user, { role: event.target.value });
-  });
+  if (roleSelect) {
+    enhanceSelect(roleSelect);
+    roleSelect.addEventListener("change", event => {
+      saveUser(user, { role: event.target.value });
+    });
+  }
   const toggleButton = block.querySelector(".user-toggle");
   if (toggleButton) {
     toggleButton.addEventListener("click", () => {
@@ -180,7 +201,7 @@ function renderPendingBadge(count) {
 }
 
 async function refreshPendingUsers() {
-  if (!currentUser || currentUser.role !== "admin") return;
+  if (!isSuperAdmin()) return;
   try {
     const status = await API.get("/api/auth/status");
     renderPendingBadge(status.pending_users || 0);
@@ -202,11 +223,72 @@ function renderList(users) {
     list.appendChild(sectionTitle("Учётные записи"));
   }
   approved.forEach(user => list.appendChild(accountBlock(user)));
+  renderTransferForm(users);
+}
+
+function renderTransferForm(users) {
+  const section = byId("superadmin-transfer-section");
+  const select = byId("superadmin-transfer-target");
+  const eligible = users.filter(
+    user =>
+      !user.is_pending
+      && user.is_active
+      && user.email
+      && user.id !== currentUser?.id,
+  );
+  destroySelect(select);
+  select.innerHTML = [
+    '<option value="">Выберите пользователя</option>',
+    ...eligible.map(
+      user => `<option value="${user.id}">${escapeHtml(user.name)} — ${escapeHtml(user.email)}</option>`,
+    ),
+  ].join("");
+  section.hidden = eligible.length === 0;
+  enhanceSelect(select);
+}
+
+function renderSecurityEvents(events) {
+  const list = byId("security-events-list");
+  list.innerHTML = "";
+  if (!events.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint-text";
+    empty.textContent = "Событий пока нет.";
+    list.appendChild(empty);
+    return;
+  }
+
+  events.forEach(event => {
+    const row = document.createElement("div");
+    row.className = "user-row";
+    const main = document.createElement("div");
+    main.className = "user-row-main";
+    const name = document.createElement("span");
+    name.className = "user-row-name";
+    const target = event.target_name || `Пользователь #${event.target_user_id}`;
+    const description = SECURITY_EVENT_LABELS[event.kind] || "Изменение доступа";
+    let details = "";
+    if (event.kind === "role_changed") {
+      const [from, to] = (event.details || "").split(":");
+      details = `: ${ROLE_LABELS[from] || from} → ${ROLE_LABELS[to] || to}`;
+    } else if (event.kind === "user_created") {
+      details = `: ${ROLE_LABELS[event.details] || event.details}`;
+    }
+    name.textContent = `${description}${details} — ${target}`;
+    const meta = document.createElement("span");
+    meta.className = "user-row-email";
+    const actor = event.actor_name || `Пользователь #${event.actor_user_id}`;
+    meta.textContent = `${new Date(event.created_at).toLocaleString("ru-RU")} · ${actor}`;
+    main.append(name, meta);
+    row.appendChild(main);
+    list.appendChild(row);
+  });
 }
 
 async function refresh() {
   const users = await API.get("/api/admin/users");
   renderList(users);
+  renderSecurityEvents(await API.get("/api/admin/security-events?limit=30"));
 }
 
 async function saveUser(user, fields) {
@@ -249,6 +331,51 @@ async function createUser(event) {
   }
 }
 
+async function transferSuperAdmin(event) {
+  event.preventDefault();
+  const select = byId("superadmin-transfer-target");
+  const password = byId("superadmin-transfer-password");
+  const button = byId("superadmin-transfer-submit");
+  const targetId = Number(select.value);
+  const targetName = select.options[select.selectedIndex]?.textContent || "";
+  if (!targetId || !password.value) {
+    showToast("Выберите пользователя и введите текущий пароль");
+    return;
+  }
+  const confirmed = await confirmDialog(
+    `Передать права Супер админа пользователю «${targetName}»? Ваша роль станет «Администратор».`,
+    {
+      title: "Передача прав",
+      okLabel: "Передать права",
+      danger: true,
+      deleteAction: false,
+      emphasize: targetName,
+    },
+  );
+  if (!confirmed) {
+    password.value = "";
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    await API.post("/api/admin/superadmin/transfer", {
+      target_user_id: targetId,
+      current_password: password.value,
+    });
+    sessionStorage.setItem(
+      "questlog-superadmin-transfer-notice",
+      "Права переданы. Ваша роль теперь — Администратор.",
+    );
+    window.location.reload();
+  } catch (error) {
+    showToast(error.message || "Не удалось передать права Супер админа");
+  } finally {
+    password.value = "";
+    button.disabled = false;
+  }
+}
+
 export function bindUsers() {
   byId("manage-users-btn").addEventListener("click", async () => {
     showModal("users-modal");
@@ -259,8 +386,9 @@ export function bindUsers() {
     }
   });
   byId("user-create-form").addEventListener("submit", createUser);
+  byId("superadmin-transfer-form").addEventListener("submit", transferSuperAdmin);
 
-  if (currentUser && currentUser.role === "admin") {
+  if (isSuperAdmin()) {
     refreshPendingUsers();
     // Заявку может отправить кто угодно и когда угодно: обновляем отметку
     // по возвращении в окно и раз в минуту, не заставляя открывать панель.

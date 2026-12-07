@@ -553,6 +553,17 @@ body {
   background: var(--accent-glow);
 }
 
+/* Кнопка «Выйти»: приглушённый текст, опасный акцент при наведении/фокусе. */
+#logout-btn {
+  color: var(--text-muted);
+}
+#logout-btn:hover,
+#logout-btn:focus-visible {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--danger-wash);
+}
+
 /* Счётчик заявок на доступ на кнопке «Пользователи». */
 .pending-badge {
   display: inline-flex;
@@ -593,22 +604,15 @@ body {
 .mobile-tools-content { display: flex; align-items: center; gap: 16px; }
 .mobile-tools-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mobile-tools-group[aria-labelledby="mobile-actions-heading"] { order: 1; }
-.mobile-tools-group[aria-labelledby="mobile-settings-heading"] {
-  order: 2;
+.footer-logout-group {
+  display: flex;
+  align-items: center;
+  order: 3;
   padding-left: 14px;
   border-left: 1px solid var(--border-soft);
 }
+.mobile-tools-group[aria-labelledby="mobile-settings-heading"] { order: 2; }
 .mobile-setting-grid { display: flex; align-items: center; gap: 12px; }
-/* Тема — отдельный контрол: тонкая черта в промежутке отделяет его от имени. */
-.mobile-setting-grid > .theme-field { position: relative; }
-.mobile-setting-grid > .theme-field::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 2px;
-  bottom: 2px;
-  border-left: 1px solid var(--border-soft);
-}
 .mobile-tools-group-title { display: none; }
 .mobile-setting-field {
   display: flex;
@@ -1450,6 +1454,7 @@ body {
 .confirm-modal { width: 400px; max-width: 92vw; }
 .confirm-modal .modal-body { padding-top: 16px; }
 .confirm-modal .modal-body p { margin: 0; color: var(--text-muted); line-height: 1.55; }
+.confirm-modal .modal-body strong { color: var(--accent); font-weight: 700; }
 
 /* Inputs inside modals — shared foundation */
 .modal input[type="text"],
@@ -2330,7 +2335,35 @@ a.btn-secondary, a.btn-primary { display: inline-flex; text-decoration: none; }
   gap: 10px;
 }
 .user-create-grid .tm-field { display: flex; flex-direction: column; gap: 4px; }
-.user-create-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.user-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-bottom: 14px;
+}
+
+.user-advanced-details {
+  border-top: var(--border-width) solid var(--border-soft);
+  padding-top: 14px;
+}
+.user-advanced-details > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  list-style: none;
+  text-transform: uppercase;
+}
+.user-advanced-details > summary::-webkit-details-marker { display: none; }
+.user-advanced-details > summary::after {
+  content: "+";
+  float: right;
+  font-size: 16px;
+  line-height: 1;
+}
+.user-advanced-details[open] > summary::after { content: "−"; }
+.user-transfer-form { margin-top: 12px; }
 
 .hint-text { font-size: 12px; color: var(--text-faint); line-height: 1.5; }
 
@@ -4916,23 +4949,44 @@ html[data-theme="poster"] .cal-filter.active {
   }
   .topbar-center .search-input { width: auto; max-width: none; min-width: 0; flex: 1 1 auto; }
   .footer-bar {
-    min-height: 116px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    min-height: 0;
     padding: 8px 16px;
   }
+  .footer-brand { display: none; }
   .mobile-tools-content {
-    display: grid;
-    justify-items: end;
-    gap: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .mobile-tools-panel {
+    width: 100%;
+    margin-left: 0;
   }
   .mobile-tools-group { gap: 8px; }
+  .mobile-tools-group[aria-labelledby="mobile-actions-heading"] {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+  }
   .mobile-tools-group[aria-labelledby="mobile-settings-heading"] {
-    padding-left: 0;
-    border-left: 0;
+    flex: 0 0 auto;
+  }
+  .footer-logout-group {
+    flex: 0 0 auto;
+    padding-left: 14px;
+    border-left: 1px solid var(--border-soft);
   }
   .mobile-setting-grid { gap: 10px; }
   .mobile-setting-field select,
   .mobile-setting-field .theme-select { min-height: 44px; }
   .footer-right .icon-btn { min-height: 44px; }
+  .footer-logout-group #logout-btn { min-height: 44px; }
 }
 
 @media (max-width: 720px) {
@@ -4981,15 +5035,6 @@ html[data-theme="poster"] .cal-filter.active {
     -webkit-overflow-scrolling: touch;
     scroll-snap-type: x mandatory;
     scroll-padding-inline: 12px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
-  }
-  .board::-webkit-scrollbar { height: 4px; }
-  .board::-webkit-scrollbar-track { background: transparent; }
-  .board::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-  .board::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border: 0;
   }
   .column .task-list {
     scrollbar-width: thin;
@@ -5059,6 +5104,18 @@ html[data-theme="poster"] .cal-filter.active {
     max-width: 100%;
     min-height: 44px;
     font-size: 16px;
+  }
+  .footer-logout-group {
+    display: flex;
+    width: 100%;
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--border-soft);
+    padding-top: 10px;
+  }
+  #logout-btn {
+    width: 100%;
+    min-height: 44px;
   }
   #footer-actions {
     display: grid;
