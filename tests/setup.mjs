@@ -10,9 +10,11 @@ globalThis.MutationObserver = dom.window.MutationObserver;
 // В jsdom конструктор Event живёт на window; глобальный Event должен
 // совпадать с ним, иначе dispatchEvent отвергает созданные события.
 globalThis.Event = dom.window.Event;
+globalThis.Option = dom.window.Option;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.HTMLSelectElement = dom.window.HTMLSelectElement;
 globalThis.KeyboardEvent = dom.window.KeyboardEvent;
+globalThis.requestAnimationFrame = callback => setTimeout(callback, 0);
 
 // jsdom не делает раскладку: offsetHeight/getBoundingClientRect возвращают 0.
 // Задаём правдоподобные значения, чтобы position() и логика maxHeight
