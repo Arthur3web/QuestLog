@@ -19,7 +19,7 @@ function readNumber(key) {
 
 export let currentBoardId = readNumber(LS_KEYS.boardId);
 
-// Вошедшая учётная запись и её id: id нужен фильтру «Мои задачи».
+// Вошедшая учётная запись и её id: id нужен фильтрам и проверке прав.
 // Вход проверяет сервер, поэтому подменить пользователя из интерфейса нельзя.
 export let currentUser = null;
 export let currentUserId = null;
@@ -28,7 +28,6 @@ export let appEdition = "personal";
 export let openTaskId = null;
 export let openTaskSnapshot = null; // поля задачи на момент открытия/сохранения
 export let searchQuery = "";
-export let onlyMine = false;
 export let taskFilters = { assigneeId: "", priority: "", tag: "", due: "" };
 export let columnComposeOpen = false; // открыта ли инлайн-форма добавления колонки
 
@@ -85,9 +84,6 @@ export function clearOpenTask() {
 
 export function setSearchQuery(q) {
   searchQuery = q;
-}
-export function setOnlyMine(v) {
-  onlyMine = v;
 }
 export function setTaskFilters(next) {
   taskFilters = { ...next };

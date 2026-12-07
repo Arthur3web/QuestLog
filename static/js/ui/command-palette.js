@@ -13,15 +13,13 @@
 
 import { byId, escapeHtml } from "../core/dom.js";
 import { ICONS } from "../core/icons.js";
-import { boards, currentBoardId, setOnlyMine, onlyMine } from "../domain/store.js";
+import { boards, currentBoardId } from "../domain/store.js";
 import { showModal, hideModal, isModalOpen } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import { openProjectDrawer } from "./project-drawer.js";
 import { openNewTaskModal } from "./task-modal.js";
-import { renderBoard } from "./board.js";
 import { switchBoard } from "./boards.js";
 import { applyTheme, availableThemes, currentTheme } from "./theme.js";
-import { persistTaskFilterSelection } from "./filters.js";
 
 // Команды: заголовок, подсказка (что делает), иконка, обработчик.
 // hint подставляется в строку поиска вместе с заголовком.
@@ -84,19 +82,6 @@ function buildCommands() {
       current: board.id === currentBoardId,
       run: () => switchBoard(board.id),
     });
-  });
-
-  list.push({
-    id: "toggle-mine",
-    title: onlyMine ? "Показать все задачи" : "Показать только мои задачи",
-    hint: "фильтр «Мои задачи» (Alt+M)",
-    icon: "eye",
-    run: () => {
-      setOnlyMine(!onlyMine);
-      byId("my-tasks-btn").classList.toggle("toggle-active", onlyMine);
-      persistTaskFilterSelection();
-      renderBoard();
-    },
   });
 
   availableThemes().forEach((theme) => {

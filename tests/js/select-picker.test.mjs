@@ -54,6 +54,33 @@ test("opens, shows options and positions popup", () => {
   cleanup();
 });
 
+test("popup width matches trigger when no minimum width is configured", () => {
+  const select = makeSelect(["retro", "poster"]);
+  enhance(select);
+  const trigger = triggerOf(select);
+  trigger.getBoundingClientRect = () => ({
+    top: 100, bottom: 132, left: 50, right: 182,
+    width: 132, height: 32, x: 50, y: 100,
+  });
+
+  trigger.click();
+
+  assert.equal(popup().style.width, "132px");
+  cleanup();
+});
+
+test("selected options use highlight without a redundant checkmark", () => {
+  const select = makeSelect(["low", "high"]);
+  select.value = "high";
+  enhance(select);
+  triggerOf(select).click();
+
+  const selected = popup().querySelector('[data-value="high"]');
+  assert.equal(selected.getAttribute("aria-selected"), "true");
+  assert.equal(selected.querySelector(".select-picker-check"), null);
+  cleanup();
+});
+
 test("selects an option and closes", () => {
   const select = makeSelect();
   enhance(select, {});
@@ -237,6 +264,15 @@ test("computePickerPosition applies minWidth floor", () => {
     visibleOptionLimit: 0, minWidth: 180,
   });
   assert.equal(r.width, 180, "width raised to minWidth");
+});
+
+test("computePickerPosition keeps popup the same width as its trigger by default", () => {
+  const r = computePickerPosition({
+    rectLeft: 10, rectTop: 10, rectBottom: 30, rectWidth: 132,
+    viewportWidth: 1000, viewportHeight: 600,
+    itemHeights: [20], chromeHeight: 0,
+  });
+  assert.equal(r.width, 132);
 });
 
 test("computePickerPosition caps maxHeight by available space", () => {

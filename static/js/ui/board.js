@@ -1,14 +1,13 @@
 // ==========================================================
-// Рендер доски: колонки, карточки, drag&drop, поиск и фильтр
-// «Мои задачи».
+// Рендер доски: колонки, карточки, drag&drop, поиск и фильтры.
 // ==========================================================
 
 import { API } from "../core/api.js";
 import { byId, escapeHtml } from "../core/dom.js";
 import { ICONS } from "../core/icons.js";
 import {
-  state, currentBoardId, searchQuery, onlyMine,
-  columnComposeOpen, setColumnComposeOpen, currentUserId,
+  state, currentBoardId, searchQuery,
+  columnComposeOpen, setColumnComposeOpen,
 } from "../domain/store.js";
 import { confirmDialog } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
@@ -39,9 +38,7 @@ function renderColumn(col) {
 
   const filtered = hasActiveTaskFilters() || Boolean(searchQuery);
   const visibleTasks = col.tasks.filter(
-    t => taskMatchesSearch(t) &&
-      (!onlyMine || t.assignee_id === currentUserId) &&
-      matchesTaskFilters(t, col),
+    t => taskMatchesSearch(t) && matchesTaskFilters(t, col),
   );
 
   const header = document.createElement("div");

@@ -989,7 +989,7 @@ function bindAttachmentDrop() {
 // ------------------------------------------------------------
 // Комментарии
 // ------------------------------------------------------------
-function renderComments(comments) {
+export function renderComments(comments) {
   const list = byId("tm-comments");
   list.innerHTML = "";
   if (!comments.length) {
@@ -1066,6 +1066,10 @@ function renderComments(comments) {
     row.querySelector(".remove-btn").onclick = async () => {
       const taskId = openTaskId;
       if (!taskId) return;
+      const ok = await confirmDialog("Удалить этот комментарий?", {
+        title: "Удалить комментарий",
+      });
+      if (!ok) return;
       await API.del(`/api/comments/${c.id}`);
       const task = await API.get(`/api/tasks/${taskId}`);
       if (taskId === openTaskId) renderComments(task.comments);

@@ -487,17 +487,35 @@ body {
   gap: 10px;
   margin-top: 12px;
 }
-.task-filter-actions,
-.task-filter-save-row {
+.task-filter-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
 }
 .task-filter-actions { justify-content: space-between; }
-.task-filter-save-row { flex-wrap: wrap; }
-.task-filter-save-row input { flex: 1 1 100%; }
-.task-filter-save-row button { flex: 0 0 auto; white-space: nowrap; }
+.task-filter-save-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 12px;
+}
+.task-filter-name-field {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.task-filter-save-row input { min-width: 0; width: 100%; }
+.task-filter-name-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.task-filter-save-row button { width: 100%; min-width: 0; }
 .task-filters-content > .hint-text { margin: 10px 0 0; font-size: 11px; }
 
 .avatar {
@@ -694,6 +712,15 @@ body {
   padding: 20px;
   overflow-x: auto;
   height: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-soft) transparent;
+}
+.board::-webkit-scrollbar { height: 3px; }
+.board::-webkit-scrollbar-track { background: transparent; }
+.board::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.board::-webkit-scrollbar-thumb {
+  background: var(--border-soft);
+  border: 0;
 }
 
 .column {
@@ -1014,6 +1041,8 @@ body {
 }
 .select-picker-value { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .select-picker-value-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1110,8 +1139,6 @@ body {
 .select-picker-option[aria-selected="true"].is-active { background: var(--accent-glow); }
 .select-picker-option[disabled] { opacity: 0.5; cursor: not-allowed; }
 .select-picker-option-label { min-width: 0; overflow-wrap: anywhere; }
-.select-picker-check { display: inline-flex; flex: 0 0 auto; margin-left: auto; color: var(--accent); }
-.select-picker-check .icon { width: 14px; height: 14px; }
 .select-picker-empty { padding: 8px 9px; color: var(--text-faint); font-size: 12.5px; }
 /* В выпадающем списке штамп приоритета читается так же, как в поле */
 .select-picker-menu .card-stamp--static { font-size: 10px; padding: 1px 6px; }
@@ -3861,13 +3888,6 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
   }
-  .task-filter-save-row {
-    flex-direction: row;
-    align-items: stretch;
-    flex-wrap: wrap;
-  }
-  .task-filter-save-row input { flex: 1 1 100%; }
-  .task-filter-save-row button { flex: 1 1 0; }
   .task-filters-panel > .task-filter-actions {
     flex: 0 0 auto;
     margin: 8px -14px calc(-12px - env(safe-area-inset-bottom));
@@ -3882,7 +3902,11 @@ html[data-theme="poster"] .my-day-summary-overdue strong { color: var(--poster-r
 @media (max-width: 480px) {
   .topbar-left > .logo-mark,
   .topbar-left #bulk-move-btn .bulk-move-label { display: none; }
-  .topbar-left #bulk-move-btn { padding: 7px 9px; }
+  .topbar-left #bulk-move-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 8px;
+  }
   .topbar-left { gap: 6px; }
   .column-actions button {
     min-width: 44px;

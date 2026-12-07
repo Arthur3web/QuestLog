@@ -22,7 +22,7 @@ export function computePickerPosition({
   viewportWidth, viewportHeight,
   itemHeights = [], chromeHeight = 0,
   visibleOptionLimit = 0,
-  minWidth = 180,
+  minWidth = 0,
   menuMargin = MENU_MARGIN, menuGap = MENU_GAP,
   menuMaxHeight = MENU_MAX_HEIGHT, menuFlipThreshold = MENU_FLIP_THRESHOLD,
 }) {
@@ -135,7 +135,7 @@ export function focusSelect(select) {
   pickerControllers.get(select)?.trigger.focus();
 }
 
-// options — массив id или объектов { id, renderValue, renderOption, searchable, showCheck }.
+// options — массив id или объектов { id, renderValue, renderOption, searchable }.
 export function initSelectPickers(options) {
   options.forEach(config => {
     const select = typeof config === "string" ? byId(config) : byId(config.id);
@@ -275,13 +275,6 @@ export function enhanceSelect(select, config = {}) {
         text.textContent = optionLabel(option);
         item.appendChild(text);
       }
-      if (option.selected && config.showCheck !== false) {
-        const check = document.createElement("span");
-        check.className = "select-picker-check";
-        check.dataset.icon = "check";
-        check.setAttribute("aria-hidden", "true");
-        item.appendChild(check);
-      }
       menu.appendChild(item);
     });
     renderIcons(menu);
@@ -304,7 +297,7 @@ export function enhanceSelect(select, config = {}) {
       itemHeights,
       chromeHeight,
       visibleOptionLimit,
-      minWidth: typeof config.minWidth === "number" ? config.minWidth : 180,
+      minWidth: typeof config.minWidth === "number" ? config.minWidth : 0,
     });
     popup.style.width = `${result.width}px`;
     popup.style.maxHeight = `${result.maxHeight}px`;

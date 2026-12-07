@@ -4,9 +4,7 @@ import { confirmDialog, isModalOpen } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
 import {
   currentBoardId,
-  onlyMine,
   searchQuery,
-  setOnlyMine,
   setSearchQuery,
   setTaskFilters,
   state,
@@ -63,16 +61,21 @@ function readBoardSettings() {
           id: view.id,
           name: view.name.trim(),
           filters: normalizeFilters(view.filters),
-          onlyMine: Boolean(view.onlyMine),
           query: normalizeQuery(view.query),
         }))
       : [];
     const selection = value.selection || {};
+    // В старых записях viewId нет вовсе. Это нужно отличать от явного
+    // «Текущие фильтры» (viewId: ""): только для старых записей вид
+    // нужно будет найти по совпадению фильтров, иначе после перезагрузки
+    // выбранный тогда вид снова стал бы выбранным вопреки выбору.
+    const hasViewId = typeof selection.viewId === "string";
     return {
       views,
       selection: {
+        hasViewId,
+        viewId: hasViewId ? selection.viewId : "",
         filters: normalizeFilters(selection.filters),
-        onlyMine: Boolean(selection.onlyMine),
         query: normalizeQuery(selection.query),
       },
     };
@@ -89,7 +92,11 @@ function writeBoardSettings(selection = null) {
       storageKey(currentBoardId),
       JSON.stringify({
         views: savedViews,
-        selection: selection || { filters: taskFilters, onlyMine, query: searchQuery },
+        selection: selection || {
+          viewId: selectedViewId,
+          filters: taskFilters,
+          query: searchQuery,
+        },
       }),
     );
     return true;
@@ -112,8 +119,7 @@ export function hasActiveTaskFilters() {
     taskFilters.assigneeId ||
     taskFilters.priority ||
     taskFilters.tag ||
-    taskFilters.due ||
-    onlyMine,
+    taskFilters.due,
   );
 }
 
@@ -171,6 +177,21 @@ function populateSavedViews() {
   select.value = selectedViewId;
   if (select.value !== selectedViewId) selectedViewId = "";
   byId("saved-view-delete").disabled = !selectedViewId;
+  syncSavedViewControls();
+}
+
+function syncSavedViewControls() {
+  const input = byId("saved-view-name");
+  const hasViewData = Boolean(
+    selectedViewId || hasActiveTaskFilters() || searchQuery.trim(),
+  );
+  const hasName = Boolean(input.value.trim());
+  byId("saved-view-save").disabled = !hasName || !hasViewData;
+  byId("saved-view-name-hint").textContent = !hasViewData
+    ? "Задайте фильтр или поиск, чтобы сохранить представление."
+    : !hasName
+      ? "Введите название представления."
+      : "Сохранится текущий набор фильтров и поиск.";
 }
 
 function syncControls() {
@@ -186,16 +207,27 @@ function syncControls() {
   toggle.classList.toggle("toggle-active", active);
   toggle.setAttribute("aria-pressed", String(active));
   toggle.querySelector(".filters-label").textContent = active ? "Фильтры •" : "Фильтры";
-  byId("my-tasks-btn").classList.toggle("toggle-active", onlyMine);
 }
 
 function restoreBoardSettings() {
   if (!currentBoardId) return;
   const settings = readBoardSettings();
   savedViews = settings.views;
-  selectedViewId = "";
+  // Вид восстанавливаем выбранным, только если его фильтры и поиск — те
+  // же, что были на экране: иначе список показывал бы не то, что видно.
+  const sameSelection = view =>
+    JSON.stringify(view.filters) === JSON.stringify(settings.selection.filters) &&
+    view.query === settings.selection.query;
+  const selectedById = settings.views.find(view => view.id === settings.selection.viewId);
+  // Старые записи не хранят id вида, но выбранный тогда вид должен
+  // остаться выбранным: находим его по фильтрам и поиску. Если же id
+  // записан явно (в том числе пустой — «Текущие фильтры»), следуем ему,
+  // чтобы осознанный отказ от вида не отменялся перезагрузкой.
+  const selected = settings.selection.hasViewId
+    ? (selectedById && sameSelection(selectedById) ? selectedById : null)
+    : settings.views.find(sameSelection) || null;
+  selectedViewId = selected ? selected.id : "";
   setTaskFilters(normalizeFilters(settings.selection.filters));
-  setOnlyMine(Boolean(settings.selection.onlyMine));
   setSearchQuery(normalizeQuery(settings.selection.query));
   byId("search-input").value = searchQuery;
   populateAssignees();
@@ -219,7 +251,6 @@ function updateFilters(patch) {
 
 function applySavedView(view) {
   setTaskFilters(normalizeFilters(view.filters));
-  setOnlyMine(view.onlyMine);
   setSearchQuery(normalizeQuery(view.query));
   byId("search-input").value = searchQuery;
   selectedViewId = view.id;
@@ -233,8 +264,8 @@ function applySavedView(view) {
 function saveCurrentView() {
   const input = byId("saved-view-name");
   const name = input.value.trim();
-  if (!name) {
-    showToast("Введите название представления");
+  if (!name || !(selectedViewId || hasActiveTaskFilters() || searchQuery.trim())) {
+    syncSavedViewControls();
     input.focus();
     return;
   }
@@ -247,7 +278,6 @@ function saveCurrentView() {
     id: existing ? existing.id : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     filters: { ...taskFilters },
-    onlyMine,
     query: searchQuery,
   };
   savedViews = existing
@@ -256,6 +286,7 @@ function saveCurrentView() {
   selectedViewId = view.id;
   populateSavedViews();
   input.value = "";
+  syncSavedViewControls();
   if (!persistSelection()) {
     savedViews = previousViews;
     selectedViewId = previousSelection;
@@ -331,7 +362,6 @@ export function persistTaskFilterSelection() {
     selected &&
     (
       JSON.stringify(selected.filters) !== JSON.stringify(taskFilters) ||
-      selected.onlyMine !== onlyMine ||
       selected.query !== searchQuery
     )
   ) {
@@ -339,6 +369,7 @@ export function persistTaskFilterSelection() {
     populateSavedViews();
   }
   syncControls();
+  populateSavedViews();
   persistSelection();
 }
 
@@ -356,7 +387,13 @@ export function bindTaskFilters(render) {
   byId("saved-view-select").addEventListener("change", event => {
     const view = savedViews.find(item => item.id === event.target.value);
     if (view) applySavedView(view);
-    else selectedViewId = "";
+    else {
+      // Явный отказ от сохранённого вида: «Текущие фильтры» — это
+      // не «найди вид по фильтрам», а осознанный выбор, и он должен
+      // пережить перезагрузку, а не вернуться к прежнему виду.
+      selectedViewId = "";
+      persistSelection();
+    }
     populateSavedViews();
   });
   byId("task-filter-assignee").addEventListener("change", event =>
@@ -373,7 +410,6 @@ export function bindTaskFilters(render) {
   );
   byId("task-filter-clear").addEventListener("click", () => {
     setTaskFilters({ ...EMPTY_FILTERS });
-    setOnlyMine(false);
     setSearchQuery("");
     byId("search-input").value = "";
     selectedViewId = "";
@@ -384,6 +420,7 @@ export function bindTaskFilters(render) {
     onChange();
   });
   byId("saved-view-save").addEventListener("click", saveCurrentView);
+  byId("saved-view-name").addEventListener("input", syncSavedViewControls);
   byId("saved-view-name").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -395,6 +432,9 @@ export function bindTaskFilters(render) {
     if (
       !byId("task-filters-panel").hidden &&
       !mobileFilterPanel.matches &&
+      // Кнопки диалога удаления лежат вне шторки, но это ответ на вопрос,
+      // а не клик мимо фильтров: после «Отмены» шторка должна остаться.
+      !event.target.closest(".modal-overlay") &&
       !event.target.closest("#task-filters-panel") &&
       !event.target.closest("#task-filters-toggle") &&
       !event.target.closest(".select-picker-popup")
