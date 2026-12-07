@@ -341,7 +341,7 @@ test("удаление вида сбрасывает выбор и убирае�
   select.dispatchEvent(new Event("change", { bubbles: true }));
 
   const deleteButton = document.getElementById("saved-view-delete");
-  assert.equal(deleteButton.disabled, false);
+  assert.equal(deleteButton.hidden, false);
   deleteButton.click();
   assert.equal(document.getElementById("confirm-modal").hidden, false);
   assert.match(document.getElementById("confirm-text").textContent, /Удалить меня/);
@@ -355,7 +355,7 @@ test("удаление вида сбрасывает выбор и убирае�
     "",
     "выбор вида должен сброситься",
   );
-  assert.equal(document.getElementById("saved-view-delete").disabled, true);
+  assert.equal(document.getElementById("saved-view-delete").hidden, true);
 
   // Имитация перезагрузки: список читается заново из localStorage.
   store.setTaskFilters({ ...EMPTY_FILTERS });
@@ -429,7 +429,7 @@ test("отмена удаления сохраняет вид и выбор по
     option.value,
     "вид должен остаться выбранным после перезагрузки",
   );
-  assert.equal(document.getElementById("saved-view-delete").disabled, false);
+  assert.equal(document.getElementById("saved-view-delete").hidden, false);
   assert.equal(store.taskFilters.assigneeId, "1");
   assert.equal(
     matchesTaskFilters(task({ assignee_id: 2 }), ACTIVE_COLUMN),
@@ -473,7 +473,7 @@ test("старая запись без viewId возвращает выбран�
     "вид из старой записи должен остаться выбранным",
   );
   assert.equal(store.taskFilters.assigneeId, "1");
-  assert.equal(document.getElementById("saved-view-delete").disabled, false);
+  assert.equal(document.getElementById("saved-view-delete").hidden, false);
 });
 
 test("явные «Текущие фильтры» не превращаются в вид после перезагрузки", () => {
@@ -504,7 +504,7 @@ test("явные «Текущие фильтры» не превращаются
   const select = document.getElementById("saved-view-select");
   assert.equal(select.value, "", "явный выбор «Текущие фильтры» должен сохраниться");
   assert.equal(store.taskFilters.assigneeId, "1", "фильтр при этом восстанавливается");
-  assert.equal(document.getElementById("saved-view-delete").disabled, true);
+  assert.equal(document.getElementById("saved-view-delete").hidden, true);
 });
 
 test("явный отказ от сохранённого вида сохраняется после перезагрузки", () => {
@@ -635,7 +635,7 @@ test("переключение доски не переносит её вид н
     false,
     "вид прежней доски не должен протечь на другую",
   );
-  assert.equal(document.getElementById("saved-view-delete").disabled, false);
+  assert.equal(document.getElementById("saved-view-delete").hidden, false);
 
   // Возвращение на прежнюю доску: её вид и фильтр должны вернуться.
   store.setCurrentBoardId(BOARD_ID);
@@ -691,7 +691,7 @@ test("старый формат без viewId: выбраны «Текущие �
     "1",
     "фильтр сохранённого вида всё равно должен примениться",
   );
-  assert.equal(document.getElementById("saved-view-delete").disabled, true);
+  assert.equal(document.getElementById("saved-view-delete").hidden, true);
   assert.equal(
     matchesTaskFilters(task({ assignee_id: 2 }), ACTIVE_COLUMN),
     false,
@@ -754,7 +754,7 @@ test("переключение на доску без сохранённых н�
     "вид первой доски не должен протечь на другую доску",
   );
   assert.equal(store.taskFilters.assigneeId, "", "фильтр первой доски не должен остаться");
-  assert.equal(document.getElementById("saved-view-delete").disabled, true);
+  assert.equal(document.getElementById("saved-view-delete").hidden, true);
 
   // Возвращение на первую доску восстанавливает её вид и фильтр.
   store.setCurrentBoardId(BOARD_ID);
@@ -764,4 +764,31 @@ test("переключение на доску без сохранённых н�
   assert.ok(option, "вид первой доски должен вернуться");
   assert.equal(select.value, option.value);
   assert.equal(store.taskFilters.assigneeId, "1");
+});
+
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+test("filter panel closes on Escape and returns focus", async () => {
+  setupDom();
+  store.setCurrentBoardId(BOARD_ID);
+  store.setState({
+    board_id: BOARD_ID,
+    users: [{ id: 1, name: "Алиса" }],
+    columns: [{ id: 1, name: "Todo", is_done_state: 0, tasks: [] }],
+  });
+  const render = () => {};
+  bindTaskFilters(render);
+
+  const toggle = document.getElementById("task-filters-toggle");
+  toggle.focus();
+  toggle.click();
+  const panel = document.getElementById("task-filters-panel");
+  assert.equal(panel.hidden, false);
+
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await tick();
+  assert.equal(panel.hidden, true);
+  assert.equal(document.activeElement, toggle);
 });
