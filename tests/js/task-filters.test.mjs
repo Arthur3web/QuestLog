@@ -639,13 +639,29 @@ test("возврат к «Без сохранённого вида» восст�
   assert.equal(saved.selection.manualFilters.assigneeId, "1");
   assert.equal(saved.selection.manualQuery, "свои");
 
-  // После перезагрузки ручной набор остаётся на месте.
+  // Перезагрузка при выбранном виде сохраняет и вид, и ручной набор.
+  select.value = viewB.value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  assert.equal(saved.selection.viewId, "view-b");
+  assert.equal(saved.selection.manualFilters.assigneeId, "1");
+  assert.equal(saved.selection.manualQuery, "свои");
+
   store.setTaskFilters({ ...EMPTY_FILTERS });
   store.setSearchQuery("");
   bindTaskFilters(() => {});
   const reloaded = document.getElementById("saved-view-select");
+  const reloadedViewB = [...reloaded.options].find(item => item.textContent === "Вид B");
+  assert.equal(reloaded.value, reloadedViewB.value);
+  assert.equal(store.taskFilters.assigneeId, "2");
+  assert.equal(store.searchQuery, "вид б");
+
+  reloaded.value = "";
+  reloaded.dispatchEvent(new Event("change", { bubbles: true }));
   assert.equal(reloaded.value, "");
   assert.equal(store.taskFilters.assigneeId, "1");
+  assert.equal(store.taskFilters.priority, "");
+  assert.equal(store.taskFilters.due, "");
   assert.equal(store.searchQuery, "свои");
   assert.equal(document.getElementById("search-input").value, "свои");
 });

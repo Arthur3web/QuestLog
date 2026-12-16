@@ -22,8 +22,7 @@ let savedViews = [];
 let selectedViewId = "";
 // Ручной набор фильтров и поиска, который был до выбора сохранённого вида.
 // Его возвращает пункт «Без сохранённого вида».
-let manualFilters = { ...EMPTY_FILTERS };
-let manualQuery = "";
+let manualSelection = { filters: { ...EMPTY_FILTERS }, query: "" };
 let filterPanelReturnFocus = null;
 let filterPanelCloseTimer = null;
 const mobileFilterPanel = window.matchMedia("(max-width: 720px)");
@@ -94,18 +93,18 @@ function readBoardSettings() {
   }
 }
 
-function writeBoardSettings(selection = null) {
+function writeBoardSettings() {
   try {
     localStorage.setItem(
       storageKey(currentBoardId),
       JSON.stringify({
         views: savedViews,
-        selection: selection || {
+        selection: {
           viewId: selectedViewId,
           filters: taskFilters,
           query: searchQuery,
-          manualFilters,
-          manualQuery,
+          manualFilters: manualSelection.filters,
+          manualQuery: manualSelection.query,
         },
       }),
     );
@@ -236,24 +235,19 @@ function restoreBoardSettings() {
   const selected = settings.selection.hasViewId
     ? (selectedById && sameSelection(selectedById) ? selectedById : null)
     : settings.views.find(sameSelection) || null;
+  const filters = settings.selection.filters;
+  const query = settings.selection.query;
   selectedViewId = selected ? selected.id : "";
-  const filters = normalizeFilters(settings.selection.filters);
-  const query = normalizeQuery(settings.selection.query);
+  // Если вид выбран, ручной набор берём из записи; в старых записях его
+  // нет — тогда возврат к ручным фильтрам начнёт с пустого набора.
   if (selected) {
-    manualFilters = settings.selection.hasManual
-      ? normalizeFilters(settings.selection.manualFilters)
-      : { ...EMPTY_FILTERS };
-    manualQuery = settings.selection.hasManual
-      ? normalizeQuery(settings.selection.manualQuery)
-      : "";
+    manualSelection = settings.selection.hasManual
+      ? { filters: settings.selection.manualFilters, query: settings.selection.manualQuery }
+      : { filters: { ...EMPTY_FILTERS }, query: "" };
   } else {
-    manualFilters = { ...filters };
-    manualQuery = query;
+    manualSelection = { filters: { ...filters }, query };
   }
-  setTaskFilters(filters);
-  setSearchQuery(query);
-  byId("search-input").value = searchQuery;
-  populateAssignees();
+  applyFilters(filters, query);
   if (!selected) rememberManualSelection();
   populateSavedViews();
   syncControls();
@@ -265,31 +259,42 @@ function persistSelection() {
 }
 
 function rememberManualSelection() {
-  manualFilters = { ...taskFilters };
-  manualQuery = searchQuery;
+  manualSelection = { filters: { ...taskFilters }, query: searchQuery };
+}
+
+function applyFilters(filters, query) {
+  setTaskFilters({ ...filters });
+  setSearchQuery(query);
+  byId("search-input").value = searchQuery;
+  populateAssignees();
+}
+
+function commitFiltersChange() {
+  populateSavedViews();
+  syncControls();
+  persistSelection();
+  onChange();
+}
+
+function setManualSelection(filters, query) {
+  selectedViewId = "";
+  applyFilters(filters, query);
+  rememberManualSelection();
+  commitFiltersChange();
 }
 
 function updateFilters(patch) {
   setTaskFilters({ ...taskFilters, ...patch });
   selectedViewId = "";
   rememberManualSelection();
-  populateSavedViews();
-  syncControls();
-  persistSelection();
-  onChange();
+  commitFiltersChange();
 }
 
 function applySavedView(view) {
   if (!selectedViewId) rememberManualSelection();
-  setTaskFilters(normalizeFilters(view.filters));
-  setSearchQuery(normalizeQuery(view.query));
-  byId("search-input").value = searchQuery;
+  applyFilters(view.filters, view.query);
   selectedViewId = view.id;
-  populateAssignees();
-  populateSavedViews();
-  syncControls();
-  persistSelection();
-  onChange();
+  commitFiltersChange();
 }
 
 function saveCurrentView() {
@@ -337,8 +342,7 @@ async function deleteSelectedView() {
   });
   if (!confirmed) return;
   const previousViews = savedViews;
-  const previousManualFilters = { ...manualFilters };
-  const previousManualQuery = manualQuery;
+  const previousManualSelection = manualSelection;
   savedViews = savedViews.filter(item => item.id !== view.id);
   selectedViewId = "";
   rememberManualSelection();
@@ -346,8 +350,7 @@ async function deleteSelectedView() {
   if (!persistSelection()) {
     savedViews = previousViews;
     selectedViewId = view.id;
-    manualFilters = previousManualFilters;
-    manualQuery = previousManualQuery;
+    manualSelection = previousManualSelection;
     populateSavedViews();
   }
 }
@@ -443,22 +446,10 @@ export function bindTaskFilters(render) {
   byId("task-filters-overlay").addEventListener("click", () => setPanelOpen(false));
   byId("saved-view-select").addEventListener("change", event => {
     const view = savedViews.find(item => item.id === event.target.value);
-    if (view) {
-      applySavedView(view);
-      return;
-    }
+    if (view) applySavedView(view);
     // «Без сохранённого вида» — это ручные фильтры. Возвращаем набор,
     // который был до выбора вида, а не оставляем фильтры вида.
-    selectedViewId = "";
-    setTaskFilters({ ...manualFilters });
-    setSearchQuery(manualQuery);
-    byId("search-input").value = searchQuery;
-    populateAssignees();
-    rememberManualSelection();
-    populateSavedViews();
-    syncControls();
-    persistSelection();
-    onChange();
+    else setManualSelection(manualSelection.filters, manualSelection.query);
   });
   byId("task-filter-assignee").addEventListener("change", event =>
     updateFilters({ assigneeId: event.target.value }),
@@ -473,16 +464,7 @@ export function bindTaskFilters(render) {
     updateFilters({ due: event.target.value }),
   );
   byId("task-filter-clear").addEventListener("click", () => {
-    setTaskFilters({ ...EMPTY_FILTERS });
-    setSearchQuery("");
-    byId("search-input").value = "";
-    selectedViewId = "";
-    populateAssignees();
-    rememberManualSelection();
-    populateSavedViews();
-    syncControls();
-    persistSelection();
-    onChange();
+    setManualSelection(EMPTY_FILTERS, "");
   });
   byId("saved-view-save").addEventListener("click", saveCurrentView);
   byId("saved-view-name").addEventListener("input", syncSavedViewControls);
