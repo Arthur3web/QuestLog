@@ -305,7 +305,8 @@ body {
   color: var(--text);
   font: inherit;
 }
-#board-menu-search:focus { outline: none; border-color: var(--accent); }
+#board-menu-search:focus,
+#board-menu-search:focus-visible { outline: none; border-color: var(--accent); }
 .board-menu-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -355,64 +356,11 @@ body {
   margin-left: auto;
   padding-left: 10px;
 }
-.board-menu-action {
-  flex: 0 0 auto;
-  min-height: 34px;
-  padding: 5px 8px;
-  border: var(--border-width) solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-.board-menu-action:hover,
-.board-menu-action:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-glow);
-}
-.board-menu-action:disabled { opacity: 0.45; cursor: not-allowed; }
-.board-menu-archived-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 8px 10px;
-  color: var(--text-muted);
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .board-menu-empty {
   margin: 0;
   padding: 10px;
   color: var(--text-muted);
   font-size: 12px;
-}
-.board-menu-archive {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: var(--border-width) solid var(--border-soft);
-}
-.board-menu-archive-toggle {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-  font-size: 12px;
-}
-.board-menu-archive-toggle:hover {
-  background: var(--accent-glow);
-  color: var(--accent);
 }
 .board-menu-footer {
   display: grid;
@@ -3426,6 +3374,20 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   border-radius: var(--radius-sm);
   font-size: 12.5px;
 }
+#project-archived-boards[hidden] { display: none; }
+.project-archived-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-archived-restore {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
 .project-member-remove {
   flex: 0 0 auto;
   border: 0;
@@ -3863,7 +3825,6 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   }
   .board-menu-close:hover { background: var(--surface-sunken); color: var(--text); }
   .board-menu-item { min-height: 44px; }
-  .board-menu-action { min-height: 40px; }
   .task-filters-panel {
     position: fixed;
     inset: 0;

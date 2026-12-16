@@ -165,12 +165,39 @@ function renderOverview() {
     byId("project-board-archive").disabled = activeBoardCount <= 1;
     byId("project-board-archive-note").hidden = activeBoardCount > 1;
   }
+  renderArchivedBoards();
 
   if (!isPersonal()) renderBoardAccess();
   byId("project-share").hidden = !project.docs_public;
   if (project.docs_public && byId("project-share-url").dataset.token !== (project.public_token || "")) {
     showShareLink(project.public_token);
   }
+}
+
+export function renderArchivedBoards() {
+  const block = byId("project-archived-boards");
+  const list = byId("project-archived-list");
+  if (!block || !list) return;
+  const archivedBoards = boards.filter(board => board.archived && canManageBoard(board));
+  block.hidden = archivedBoards.length === 0;
+  list.replaceChildren();
+  archivedBoards.forEach(board => {
+    const item = document.createElement("li");
+    item.className = "project-board-member";
+    const name = document.createElement("span");
+    name.className = "project-archived-name";
+    name.title = board.name;
+    name.textContent = board.name;
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "btn-secondary project-archived-restore";
+    restore.dataset.restoreBoardId = String(board.id);
+    restore.textContent = "Вернуть";
+    restore.title = `Восстановить доску «${board.name}»`;
+    restore.setAttribute("aria-label", restore.title);
+    item.append(name, restore);
+    list.appendChild(item);
+  });
 }
 
 function renderBoardAccess() {
@@ -488,6 +515,12 @@ export function bindProjectDrawer() {
   });
   byId("project-board-archive").addEventListener("click", () => {
     updateBoardArchive(currentBoardId, true);
+  });
+  byId("project-archived-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-restore-board-id]");
+    if (!button) return;
+    await updateBoardArchive(Number(button.dataset.restoreBoardId), false);
+    renderOverview();
   });
 
   bindProjectUpdates();

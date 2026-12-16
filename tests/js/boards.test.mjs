@@ -10,7 +10,7 @@ window.matchMedia = () => ({
   removeListener() {},
 });
 localStorage.clear();
-const { renderBoardMenu, setBoardArchiveView } = await import("../../static/js/ui/boards.js");
+const { renderBoardMenu } = await import("../../static/js/ui/boards.js");
 const { setBoards, setCurrentBoardId, setCurrentUser, isAdmin, isSuperAdmin } =
   await import("../../static/js/domain/store.js");
 
@@ -19,17 +19,13 @@ function setupBoardMenu() {
     <input id="board-menu-search">
     <ul id="board-menu-list"></ul>
     <p id="board-menu-empty" hidden></p>
-    <section id="board-menu-archive-section" hidden>
-      <button id="board-menu-archive-toggle"></button>
-      <ul id="board-menu-archived-list" hidden></ul>
-    </section>
     <footer class="board-menu-footer">
       <button id="board-menu-create"></button>
     </footer>
   `;
 }
 
-test("board menu search, board-scoped archive controls and creation", () => {
+test("board menu shows and filters only active boards", () => {
   setupBoardMenu();
   setCurrentBoardId(1);
   setCurrentUser({ id: 10, role: "admin" });
@@ -51,49 +47,37 @@ test("board menu search, board-scoped archive controls and creation", () => {
   );
   assert.equal(document.querySelector("#board-menu-list .board-menu-item.active").getAttribute("aria-current"), "page");
   assert.equal(document.querySelectorAll("#board-menu-list [data-board-action]").length, 0);
-  assert.equal(document.getElementById("board-menu-archive-section").hidden, true);
 
   search.value = "retired";
   renderBoardMenu();
-  // Архив остается отдельным блоком под активными досками.
-  assert.equal(document.getElementById("board-menu-archive-section").hidden, false);
-  assert.equal(document.getElementById("board-menu-archive-toggle").textContent, "Архив (1)");
-  assert.equal(document.getElementById("board-menu-archived-list").hidden, true);
+  assert.equal(document.querySelectorAll("#board-menu-list .board-menu-item").length, 0);
   assert.equal(
     document.getElementById("board-menu-empty").textContent,
-    "Нет совпадений среди активных досок.",
+    "Нет совпадений среди досок.",
   );
 
-  setBoardArchiveView(true);
-  assert.equal(document.getElementById("board-menu-archive-section").hidden, false);
-  assert.equal(document.getElementById("board-menu-archived-list").hidden, false);
-  assert.equal(document.querySelector("#board-menu-archived-list .board-menu-archived-name").textContent, "Retired board");
-  assert.equal(document.querySelector("#board-menu-archived-list [data-board-action='restore']").textContent, "Вернуть");
-  setBoardArchiveView(false);
-  assert.equal(document.getElementById("board-menu-archived-list").hidden, true);
+  search.value = "";
+  renderBoardMenu();
+  assert.deepEqual(
+    [...document.querySelectorAll("#board-menu-list .board-menu-item")].map(item => item.textContent),
+    ["National Championship", "Личное"],
+  );
 
   setCurrentUser({ id: 11, role: "member" });
   setBoards([
     { id: 1, name: "National Championship", archived: false, can_manage: false },
     { id: 2, name: "Личное", archived: false, can_manage: false },
   ]);
-  search.value = "";
   renderBoardMenu();
   assert.equal(document.querySelector(".board-menu-footer").hidden, false);
-  assert.equal(document.getElementById("board-menu-archive-section").hidden, true);
-  assert.equal(
-    document.querySelectorAll("#board-menu-list [data-board-action], #board-menu-archived-list [data-board-action]").length,
-    0,
-  );
+  assert.equal(document.querySelectorAll("#board-menu-list .board-menu-item").length, 2);
 
   setBoards([
     { id: 5, name: "Моя архивная доска", archived: true, can_manage: true },
   ]);
   renderBoardMenu();
-  assert.equal(document.getElementById("board-menu-archive-section").hidden, false);
-  setBoardArchiveView(true);
-  assert.equal(document.querySelector("#board-menu-archived-list [data-board-action='restore']").textContent, "Вернуть");
-  setBoardArchiveView(false);
+  assert.equal(document.querySelectorAll("#board-menu-list .board-menu-item").length, 0);
+  assert.equal(document.getElementById("board-menu-empty").textContent, "Нет досок.");
 
   setCurrentUser({ id: 12, role: "superadmin" });
   assert.equal(isAdmin(), true);
@@ -110,10 +94,6 @@ function setupBoardKeyboardDom() {
         <input id="board-menu-search">
         <ul id="board-menu-list"></ul>
         <p id="board-menu-empty" hidden></p>
-        <section id="board-menu-archive-section" hidden>
-          <button id="board-menu-archive-toggle"></button>
-          <ul id="board-menu-archived-list" hidden></ul>
-        </section>
         <footer class="board-menu-footer">
           <button id="board-menu-create"></button>
         </footer>

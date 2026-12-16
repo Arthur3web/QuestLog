@@ -20,7 +20,6 @@ import { showToast } from "../core/toast.js";
 import { loadState, onStateLoaded } from "../domain/state-loader.js";
 
 let boardMenuOpen = false;
-let boardArchiveExpanded = false;
 
 export function currentBoard() {
   return boards.find(b => b.id === currentBoardId) || null;
@@ -43,17 +42,13 @@ export function renderBoardTitle() {
 // ------------------------------------------------------------
 export function renderBoardMenu() {
   const activeList = byId("board-menu-list");
-  const archivedList = byId("board-menu-archived-list");
-  if (!activeList || !archivedList) return;
+  if (!activeList) return;
   const createButton = byId("board-menu-create");
   if (createButton) createButton.closest(".board-menu-footer").hidden = false;
 
   const query = byId("board-menu-search").value.trim().toLocaleLowerCase();
   const matches = board => board.name.toLocaleLowerCase().includes(query);
   const activeBoards = boards.filter(board => !board.archived && matches(board));
-  const archivedBoards = boards.filter(
-    board => board.archived && canManageBoard(board) && matches(board),
-  );
 
   activeList.innerHTML = "";
   activeBoards.forEach(board => {
@@ -74,55 +69,15 @@ export function renderBoardMenu() {
     activeList.appendChild(li);
   });
 
-  archivedList.innerHTML = "";
-  archivedBoards.forEach(board => {
-    const li = document.createElement("li");
-    li.className = "board-menu-row archived";
-
-    const name = document.createElement("span");
-    name.className = "board-menu-archived-name";
-    name.title = board.name;
-    name.textContent = board.name;
-    li.appendChild(name);
-
-    if (canManageBoard(board)) {
-      const restore = document.createElement("button");
-      restore.type = "button";
-      restore.className = "board-menu-action";
-      restore.dataset.boardAction = "restore";
-      restore.dataset.boardId = board.id;
-      restore.textContent = "Вернуть";
-      restore.title = `Восстановить доску «${board.name}»`;
-      restore.setAttribute("aria-label", restore.title);
-      li.appendChild(restore);
-    }
-    archivedList.appendChild(li);
-  });
-
-  const archiveSection = byId("board-menu-archive-section");
-  const archiveToggle = byId("board-menu-archive-toggle");
-  // Архив остается отдельным блоком под активными досками и свернут
-  // по умолчанию, чтобы не смешиваться со списком рабочих досок.
-  archiveSection.hidden = archivedBoards.length === 0;
-  archivedList.hidden = !boardArchiveExpanded;
-  archiveToggle.setAttribute("aria-expanded", String(boardArchiveExpanded));
-  archiveToggle.textContent = `Архив (${archivedBoards.length})`;
-
   const empty = byId("board-menu-empty");
   empty.hidden = activeBoards.length > 0;
   empty.textContent = query
-    ? "Нет совпадений среди активных досок."
-    : "Нет активных досок.";
-}
-
-export function setBoardArchiveView(open) {
-  boardArchiveExpanded = Boolean(open);
-  renderBoardMenu();
+    ? "Нет совпадений среди досок."
+    : "Нет досок.";
 }
 
 function openBoardMenu() {
   boardMenuOpen = true;
-  boardArchiveExpanded = false;
   byId("board-menu-search").value = "";
   renderBoardMenu();
   const menu = byId("board-menu");
@@ -299,16 +254,6 @@ export function bindBoards() {
     }
   });
   menu.addEventListener("click", e => {
-    if (e.target.closest("#board-menu-archive-toggle")) {
-      setBoardArchiveView(!boardArchiveExpanded);
-      byId("board-menu-archive-toggle")?.focus();
-      return;
-    }
-    const action = e.target.closest(".board-menu-action");
-    if (action) {
-      updateBoardArchive(Number(action.dataset.boardId), action.dataset.boardAction === "archive");
-      return;
-    }
     const item = e.target.closest(".board-menu-item");
     if (item) switchBoard(Number(item.dataset.boardId));
   });

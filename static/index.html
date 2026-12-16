@@ -332,9 +332,15 @@
 
       <div id="project-board-admin" class="project-block project-board-admin" hidden>
         <span class="project-field-label">Управление доской</span>
-        <p class="hint-text">Архивирование скроет доску из активного списка. Задачи и документы сохранятся; восстановить доску можно в меню выбора.</p>
+        <p class="hint-text">Архивирование скроет доску из активного списка. Задачи и документы сохранятся; восстановить доску можно в разделе «Архив досок».</p>
         <button id="project-board-archive" class="btn-secondary" type="button">Архивировать доску</button>
         <p id="project-board-archive-note" class="hint-text" hidden>Нельзя архивировать последнюю активную доску.</p>
+      </div>
+
+      <div id="project-archived-boards" class="project-block" hidden>
+        <span class="project-field-label">Архив досок</span>
+        <p class="hint-text">Верните доску в список активных — задачи и документы сохранятся.</p>
+        <ul id="project-archived-list" class="project-board-members" aria-label="Архивные доски"></ul>
       </div>
 
       <div id="project-board-access" class="project-block project-board-access" hidden>
@@ -957,13 +963,6 @@
     <div class="board-menu-scroll">
       <ul id="board-menu-list" class="board-menu-list" aria-label="Активные доски"></ul>
       <p id="board-menu-empty" class="board-menu-empty" hidden></p>
-      <section id="board-menu-archive-section" class="board-menu-archive" hidden>
-        <button id="board-menu-archive-toggle" class="board-menu-archive-toggle"
-                type="button" aria-expanded="false" aria-controls="board-menu-archived-list">
-          Архив
-        </button>
-        <ul id="board-menu-archived-list" class="board-menu-list" aria-label="Архивированные доски" hidden></ul>
-      </section>
     </div>
     <footer class="board-menu-footer">
       <button id="board-menu-create" class="board-menu-create" type="button">+ Создать доску</button>
