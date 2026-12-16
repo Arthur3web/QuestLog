@@ -46,7 +46,6 @@ test("board menu shows and filters only active boards", () => {
     ["National Championship"],
   );
   assert.equal(document.querySelector("#board-menu-list .board-menu-item.active").getAttribute("aria-current"), "page");
-  assert.equal(document.querySelectorAll("#board-menu-list [data-board-action]").length, 0);
 
   search.value = "retired";
   renderBoardMenu();

@@ -519,8 +519,20 @@ export function bindProjectDrawer() {
   byId("project-archived-list").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-restore-board-id]");
     if (!button) return;
-    await updateBoardArchive(Number(button.dataset.restoreBoardId), false);
+    const list = byId("project-archived-list");
+    const buttons = [...list.querySelectorAll("[data-restore-board-id]")];
+    const index = buttons.indexOf(button);
+    const restored = await updateBoardArchive(Number(button.dataset.restoreBoardId), false);
+    if (!restored) return;
     renderOverview();
+    const remaining = [...list.querySelectorAll("[data-restore-board-id]")];
+    if (remaining.length) {
+      remaining[Math.min(index, remaining.length - 1)].focus();
+    } else if (!byId("project-board-admin").hidden && !byId("project-board-archive").disabled) {
+      byId("project-board-archive").focus();
+    } else {
+      byId("project-tab-overview").focus();
+    }
   });
 
   bindProjectUpdates();

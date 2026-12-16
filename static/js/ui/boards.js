@@ -144,7 +144,7 @@ async function switchBoard(boardId) {
 
 export async function updateBoardArchive(boardId, archived) {
   const board = boards.find(item => item.id === boardId);
-  if (!canManageBoard(board)) return;
+  if (!canManageBoard(board)) return false;
 
   const verb = archived ? "Архивировать" : "Восстановить";
   const ok = await confirmDialog(
@@ -153,7 +153,7 @@ export async function updateBoardArchive(boardId, archived) {
       : `Вернуть доску «${board.name}» в список активных?`,
     { title: `${verb} доску`, okLabel: verb, danger: false, emphasize: board.name },
   );
-  if (!ok) return;
+  if (!ok) return false;
 
   try {
     const result = await API.put(`/api/boards/${boardId}/archive`, { archived });
@@ -164,8 +164,10 @@ export async function updateBoardArchive(boardId, archived) {
     }
     renderBoardMenu();
     showToast(archived ? "Доска перемещена в архив" : "Доска восстановлена");
+    return true;
   } catch (error) {
     showToast(`Не удалось ${archived ? "архивировать" : "восстановить"} доску: ${error.message || error}`);
+    return false;
   }
 }
 
