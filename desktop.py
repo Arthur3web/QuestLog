@@ -182,7 +182,7 @@ def _collect_reminders():
                     "title": row["title"],
                     "board_name": row["board_name"],
                     "kind": "stale",
-                    "detail": f"без изменений {server.STUCK_STALE_DAYS} дн.",
+                    "detail": f"задача не обновлялась {server.STUCK_STALE_DAYS} дн.",
                 })
     return due + stale
 
@@ -325,8 +325,12 @@ def _reminder_menu_text(index):
     if index >= len(items):
         return ""
     item = items[index]
-    prefix = "Срок" if item["kind"] == "due" else "Без изменений"
-    return _clip(f"{prefix}: {item['title']} ({item['board_name']})", 90)
+    detail = str(item.get("detail") or "").strip()
+    if not detail:
+        detail = "срок подошёл" if item["kind"] == "due" else "давно не обновлялась"
+    detail = detail[:1].upper() + detail[1:]
+    board = f" ({item['board_name']})" if item.get("board_name") else ""
+    return _clip(f"{detail}: {item['title']}{board}", 110)
 
 
 def _reminder_menu_enabled(index):

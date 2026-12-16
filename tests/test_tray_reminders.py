@@ -67,7 +67,7 @@ def test_collect_reminders_due_and_stale(client, board):
     assert by_id[due["id"]]["kind"] == "due"
     assert "срок" in by_id[due["id"]]["detail"]
     assert by_id[stale["id"]]["kind"] == "stale"
-    assert "без изменений" in by_id[stale["id"]]["detail"]
+    assert "не обновлялась" in by_id[stale["id"]]["detail"]
     assert fresh["id"] not in by_id
     assert done["id"] not in by_id
 
@@ -114,3 +114,24 @@ def test_refresh_reminders_updates_snapshot_without_system_toast(monkeypatch):
 
     assert desktop._reminders_snapshot() == reminders
     assert notifications == []
+
+
+def test_reminder_menu_text_explains_reason(monkeypatch):
+    monkeypatch.setattr(
+        desktop,
+        "_reminders",
+        [
+            {
+                "task_id": 1,
+                "board_id": 2,
+                "title": "Сдать отчёт",
+                "board_name": "Рабочая доска",
+                "kind": "stale",
+                "detail": "задача не обновлялась 14 дн.",
+            },
+        ],
+    )
+
+    text = desktop._reminder_menu_text(0)
+
+    assert text == "Задача не обновлялась 14 дн.: Сдать отчёт (Рабочая доска)"
