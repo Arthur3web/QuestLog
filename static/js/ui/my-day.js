@@ -14,6 +14,7 @@ import { byId, escapeHtml } from "../core/dom.js";
 import { formatDate, daysUntil } from "../core/format.js";
 import { isModalOpen } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
+import { onStateLoaded } from "../domain/state-loader.js";
 import { switchBoard } from "./boards.js";
 import { closePicker } from "./date-picker.js";
 import { openTaskModal } from "./task-modal.js";
@@ -89,6 +90,30 @@ function setStatus(text) {
 async function fetchTasks() {
   const data = await API.get("/api/my-day");
   return data.tasks;
+}
+
+function updateIndicator(tasks) {
+  const badge = byId("my-day-badge");
+  const button = byId("my-day-toggle-btn");
+  if (!badge || !button) return;
+  const count = tasks.filter((task) => {
+    const section = sectionFor(task.due_date);
+    return section === "overdue" || section === "today";
+  }).length;
+  badge.textContent = count > 99 ? "99+" : String(count);
+  badge.hidden = count === 0;
+  const attention = count === 1 ? "1 требует внимания" : `${count} требуют внимания`;
+  const label = count ? `Мои сроки: ${attention}` : "Мои сроки";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
+export async function refreshMyDayIndicator() {
+  try {
+    updateIndicator(await fetchTasks());
+  } catch (error) {
+    // Индикатор не должен мешать работе, если /api/my-day недоступен.
+  }
 }
 
 export function sectionFor(dueDate) {
@@ -256,6 +281,7 @@ async function load() {
     const tasks = await fetchTasks();
     if (!myDayOpen || currentRequest !== requestId) return;
     renderMyDay(tasks);
+    updateIndicator(tasks);
     setStatus("");
   } catch (error) {
     if (!myDayOpen || currentRequest !== requestId) return;
@@ -264,6 +290,8 @@ async function load() {
 }
 
 export function bindMyDay() {
+  onStateLoaded(refreshMyDayIndicator);
+  refreshMyDayIndicator();
   byId("my-day-toggle-btn").addEventListener("click", () => {
     if (myDayOpen) close();
     else open();

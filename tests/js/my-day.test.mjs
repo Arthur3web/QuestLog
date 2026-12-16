@@ -13,7 +13,7 @@ window.matchMedia = () => ({
   removeListener() {},
 });
 
-const { sectionFor, renderMyDay } = await import(
+const { sectionFor, renderMyDay, refreshMyDayIndicator } = await import(
   "../../static/js/ui/my-day.js"
 );
 
@@ -197,4 +197,38 @@ test("задачи группируются по проекту внутри с�
     document.getElementById("my-day-content").textContent.includes("Future"),
     false,
   );
+});
+
+test("счётчик на кнопке считает просроченные и сегодняшние задачи", async () => {
+  document.body.innerHTML = `
+    <button id="my-day-toggle-btn" aria-label="Мои сроки">
+      Мои сроки<span id="my-day-badge" hidden></span>
+    </button>
+  `;
+  let tasks = [
+    task({ id: 1, due_date: dateKey(-1) }),
+    task({ id: 2, due_date: dateKey(0) }),
+    task({ id: 3, due_date: dateKey(3) }),
+  ];
+  globalThis.fetch = async (url) => {
+    if (url !== "/api/my-day") throw new Error(`unexpected ${url}`);
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: async () => JSON.stringify({ tasks }),
+    };
+  };
+
+  await refreshMyDayIndicator();
+  const badge = document.getElementById("my-day-badge");
+  const button = document.getElementById("my-day-toggle-btn");
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, "2");
+  assert.equal(button.getAttribute("aria-label"), "Мои сроки: 2 требуют внимания");
+
+  tasks = [task({ id: 3, due_date: dateKey(3) })];
+  await refreshMyDayIndicator();
+  assert.equal(badge.hidden, true);
+  assert.equal(button.getAttribute("aria-label"), "Мои сроки");
 });
