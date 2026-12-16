@@ -89,18 +89,17 @@
   <div class="topbar-left">
      <span class="logo-mark" data-icon="logo" aria-hidden="true"></span>
 
-     <!-- Переключение между досками — кнопкой СЛЕВА от названия, чтобы
-          при смене доски название не сдвигало соседние кнопки: сама
-          кнопка имеет фиксированную ширину и не зависит от длины имени.
+     <!-- Название доски — кнопка выбора: она открывает список досок,
+          а стрелка вниз показывает, что это выпадающий список.
           Само меню лежит в конце <body>: внутри шапки его перекрывали
-          колонки доски. -->
-     <button id="board-switch-btn" class="icon-btn" title="Переключить доску"
-             aria-label="Переключить доску" aria-haspopup="dialog" aria-expanded="false"
-             aria-controls="board-menu"><span data-icon="boards"></span></button>
-
-     <!-- Название только обозначает текущую доску. Информация о проекте
-          открывается отдельной явно подписанной кнопкой рядом. -->
-     <span id="board-title" class="board-title"></span>
+          колонки доски. Информация о проекте открывается отдельной
+          подписанной кнопкой рядом. -->
+     <button id="board-switch-btn" type="button" title="Выбрать доску"
+             aria-label="Выбрать доску" aria-haspopup="dialog" aria-expanded="false"
+             aria-controls="board-menu">
+       <span id="board-title" class="board-title"></span>
+       <span class="board-switch-chevron" data-icon="chevronDown" aria-hidden="true"></span>
+     </button>
      <button id="project-open-btn" class="icon-btn project-open-btn" type="button"
              aria-label="Информация о проекте" title="Информация о проекте"
              aria-haspopup="dialog" aria-expanded="false" aria-controls="project-drawer">

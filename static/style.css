@@ -179,20 +179,20 @@ body {
     padding: 8px 10px;
     white-space: nowrap;
   }
-  .topbar-left .board-title {
-    min-width: 0;
-    width: auto;
-    max-width: none;
+  .topbar-left #board-switch-btn {
     flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-width: 0;
+    max-width: none;
   }
   .topbar-left .project-open-btn {
     width: 44px;
     height: 44px;
     padding: 10px;
   }
-  .topbar #board-switch-btn,
+  .topbar #board-switch-btn {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
   .topbar #new-task-btn,
   .topbar-center #task-filters-toggle,
   .topbar-center #calendar-toggle-btn {
@@ -226,22 +226,51 @@ body {
   filter: var(--shadow-icon);
 }
 
-/* Название доски только идентифицирует текущий проект. Ширина СТАБИЛЬНА
-   (не зависит от длины имени), иначе кнопки справа «бегают». */
-.board-title {
+/* Название доски — кнопка выбора. На ней видно, что список досок
+   открывается отсюда, а информация о проекте остаётся отдельной кнопкой. */
+#board-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(260px, 40vw);
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+  line-height: 1.2;
+}
+#board-switch-btn:hover,
+#board-switch-btn[aria-expanded="true"] {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#board-switch-btn .board-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 16px;
   letter-spacing: 0.01em;
-  color: var(--text);
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  width: 220px;
-  max-width: 40vw;
+}
+#board-switch-btn .board-switch-chevron {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+#board-switch-btn .board-switch-chevron .icon {
+  width: 14px;
+  height: 14px;
+  margin: 0;
 }
 .project-open-btn {
   flex: 0 0 auto;
@@ -250,14 +279,6 @@ body {
   padding: 7px;
 }
 .project-open-btn .icon { width: 16px; height: 16px; margin: 0; }
-
-/* Кнопка переключения доски: квадратная кнопка-иконка слева от названия. */
-#board-switch-btn {
-  padding: 7px 9px;
-  line-height: 1;
-  flex: 0 0 auto;
-}
-#board-switch-btn .icon { width: 15px; height: 15px; margin-right: 0; }
 
 /* Выбор доски: компактный desktop-popover, на телефоне — нижняя панель. */
 .board-menu {
@@ -4912,8 +4933,16 @@ html[data-theme="poster"] .topbar {
   color: var(--poster-paper);
 }
 html[data-theme="poster"] .topbar .logo-mark { color: var(--poster-gold-soft); }
-html[data-theme="poster"] .topbar .board-title {
+html[data-theme="poster"] .topbar #board-switch-btn {
   color: var(--poster-paper);
+}
+html[data-theme="poster"] .topbar #board-switch-btn:hover,
+html[data-theme="poster"] .topbar #board-switch-btn[aria-expanded="true"] {
+  background: var(--poster-gold);
+  border-color: var(--poster-ink);
+  color: var(--poster-ink);
+}
+html[data-theme="poster"] .topbar .board-title {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -5311,13 +5340,10 @@ html[data-theme="poster"] .cal-filter.active {
     flex-wrap: nowrap;
     gap: 8px;
   }
-  .topbar-left .board-title {
+  .topbar-left #board-switch-btn {
     min-width: 0;
-    max-width: none;
-    flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: min(260px, 40vw);
+    flex: 0 1 auto;
   }
   .topbar-right {
     grid-column: 2;
