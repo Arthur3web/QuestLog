@@ -16,10 +16,8 @@ QuestLog — desktop-режим.
 Данные по-прежнему в ~/.questlog/.
 """
 import argparse
-import datetime
 import os
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -49,14 +47,6 @@ window = None          # pywebview.Window
 _icon = None           # pystray.Icon
 _quitting = False
 _tray_ok = False
-
-# Напоминания: срок и давно не обновлявшиеся задачи.
-# Показываются в меню трея; системных всплывающих уведомлений нет.
-REMINDER_POLL_SECONDS = 60
-REMINDER_LIMIT = 4
-_reminders = []           # снимок для меню трея и панели в приложении
-_reminders_lock = threading.Lock()
-
 
 # ============================================================
 # Extra route: second launch raises the existing window
@@ -112,140 +102,6 @@ def save_port(port):
             f.write(str(port))
     except Exception:
         pass
-
-
-# ============================================================
-# Reminders: due and stale tasks, click to card
-# ============================================================
-def _short_due(value):
-    try:
-        return datetime.date.fromisoformat(str(value)[:10]).strftime("%d.%m")
-    except Exception:
-        return str(value or "")
-
-
-def _collect_reminders():
-    """Просроченные/сегодняшние и давно не менявшиеся незавершённые задачи.
-
-    Читаем SQLite напрямую: фоновый поток трея не имеет Flask-контекста
-    запроса и cookie-сессии, но база у приложения одна и та же.
-    """
-    today = datetime.date.today().isoformat()
-    stale_before = (
-        datetime.datetime.now() - datetime.timedelta(days=server.STUCK_STALE_DAYS)
-    ).isoformat(timespec="seconds")
-    query = """
-        SELECT t.id, t.title, t.board_id, t.due_date, t.updated_at,
-               COALESCE(b.name, '') AS board_name
-        FROM tasks t
-        JOIN columns c ON c.id = t.column_id
-        JOIN boards b ON b.id = t.board_id
-        WHERE c.is_done_state = 0
-        ORDER BY CASE WHEN t.due_date = '' THEN 1 ELSE 0 END,
-                 t.due_date, t.updated_at
-    """
-    try:
-        db = sqlite3.connect(server.DB_PATH)
-        db.row_factory = sqlite3.Row
-        try:
-            rows = db.execute(query).fetchall()
-        finally:
-            db.close()
-    except Exception as e:  # pragma: no cover — база может быть занята
-        print(f"[QuestLog] Напоминания: не удалось прочитать базу: {e}",
-              file=sys.stderr)
-        return []
-
-    due, stale = [], []
-    for row in rows:
-        due_date = row["due_date"] or ""
-        updated_at = row["updated_at"] or ""
-        if due_date and due_date <= today:
-            if len(due) < REMINDER_LIMIT:
-                detail = (
-                    "срок сегодня" if due_date == today
-                    else f"срок просрочен с {_short_due(due_date)}"
-                )
-                due.append({
-                    "task_id": row["id"],
-                    "board_id": row["board_id"],
-                    "title": row["title"],
-                    "board_name": row["board_name"],
-                    "kind": "due",
-                    "detail": detail,
-                })
-        elif updated_at and updated_at < stale_before:
-            if len(stale) < REMINDER_LIMIT:
-                stale.append({
-                    "task_id": row["id"],
-                    "board_id": row["board_id"],
-                    "title": row["title"],
-                    "board_name": row["board_name"],
-                    "kind": "stale",
-                    "detail": f"задача не обновлялась {server.STUCK_STALE_DAYS} дн.",
-                })
-    return due + stale
-
-
-def _reminders_snapshot():
-    with _reminders_lock:
-        return list(_reminders)
-
-
-def _clip(text, limit):
-    text = str(text or "")
-    return text if len(text) <= limit else text[:limit - 1] + "…"
-
-
-def open_task_card(reminder):
-    """Показать окно и открыть карточку задачи через мост в JS.
-
-    Окно может быть скрыто в трее, а страница — ещё грузиться сразу
-    после старта, поэтому переключение доски и карточки повторяем с паузой.
-    """
-    if not reminder or not show_window():
-        return
-    script = (
-        "window.TaskBoard && window.TaskBoard.openTask("
-        f"{int(reminder['task_id'])}, {int(reminder['board_id'])})"
-    )
-    for attempt in range(3):
-        if attempt:
-            time.sleep(1.0)
-        try:
-            if window.evaluate_js(
-                "Boolean(window.TaskBoard && window.TaskBoard.openTask)"
-            ):
-                window.evaluate_js(script)
-                return
-        except Exception:
-            continue
-
-
-def refresh_reminders():
-    """Обновить список напоминаний для меню трея."""
-    found = _collect_reminders()
-    with _reminders_lock:
-        _reminders[:] = found
-    if _icon:
-        try:
-            _icon.update_menu()
-        except Exception:
-            pass
-
-
-def _reminder_loop():
-    # Даём окну загрузить main.js, затем проверяем раз в минуту.
-    time.sleep(5)
-    while not _quitting:
-        try:
-            refresh_reminders()
-        except Exception as e:  # pragma: no cover — поток не должен падать
-            print(f"[QuestLog] Напоминания: {e}", file=sys.stderr)
-        for _ in range(REMINDER_POLL_SECONDS):
-            if _quitting:
-                return
-            time.sleep(1)
 
 
 # ============================================================
@@ -320,29 +176,6 @@ def on_new_task(*_):
             pass
 
 
-def _reminder_menu_text(index):
-    items = _reminders_snapshot()
-    if index >= len(items):
-        return ""
-    item = items[index]
-    detail = str(item.get("detail") or "").strip()
-    if not detail:
-        detail = "срок подошёл" if item["kind"] == "due" else "давно не обновлялась"
-    detail = detail[:1].upper() + detail[1:]
-    board = f" ({item['board_name']})" if item.get("board_name") else ""
-    return _clip(f"{detail}: {item['title']}{board}", 110)
-
-
-def _reminder_menu_enabled(index):
-    return index < len(_reminders_snapshot())
-
-
-def _reminder_menu_click(index):
-    items = _reminders_snapshot()
-    if index < len(items):
-        open_task_card(items[index])
-
-
 def on_open_data_folder(*_):
     try:
         if os.name == "nt":
@@ -375,38 +208,8 @@ def setup_tray():
     try:
         import pystray
 
-        def reminder_text(index):
-            def text(_item):
-                return _reminder_menu_text(index)
-            return text
-
-        def reminder_action(index):
-            def action(_icon, _item):
-                _reminder_menu_click(index)
-            return action
-
-        def reminder_visible(index):
-            def visible(_item):
-                return _reminder_menu_enabled(index)
-            return visible
-
-        reminder_slots = [
-            pystray.MenuItem(
-                reminder_text(i), reminder_action(i), visible=reminder_visible(i)
-            )
-            for i in range(REMINDER_LIMIT * 2)
-        ]
-        reminders_menu = pystray.Menu(
-            *reminder_slots,
-            pystray.MenuItem(
-                "Пока нет напоминаний",
-                lambda *_: None,
-                visible=lambda *_: not _reminders_snapshot(),
-            ),
-        )
         menu = pystray.Menu(
             pystray.MenuItem("Открыть QuestLog Personal", on_show, default=True),
-            pystray.MenuItem("Напоминания", reminders_menu),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Новая задача", on_new_task),
             pystray.Menu.SEPARATOR,
@@ -426,9 +229,6 @@ def setup_tray():
         t.join(2.0)
         if t.is_alive():
             _tray_ok = True
-            threading.Thread(
-                target=_reminder_loop, name="taskboard-reminders", daemon=True
-            ).start()
         else:
             print("[QuestLog] Трей недоступен — приложение работает без иконки.",
                   file=sys.stderr)
