@@ -12,13 +12,10 @@ import { API } from "../core/api.js";
 import { PRIORITY_LABEL, PRIORITY_ORDER } from "../core/config.js";
 import { byId, escapeHtml } from "../core/dom.js";
 import { formatDate, daysUntil } from "../core/format.js";
-import { ICONS } from "../core/icons.js";
 import { isModalOpen } from "../core/modal.js";
 import { showToast } from "../core/toast.js";
-import { currentBoardId } from "../domain/store.js";
-import { loadState } from "../domain/state-loader.js";
 import { switchBoard } from "./boards.js";
-import { closePicker, openDatePicker } from "./date-picker.js";
+import { closePicker } from "./date-picker.js";
 import { openTaskModal } from "./task-modal.js";
 
 const SECTIONS = [
@@ -30,10 +27,6 @@ const SECTIONS = [
 let myDayOpen = false;
 let returnFocus = null;
 let requestId = 0;
-// Куда вернуть фокус после перерисовки: панель обновляется после
-// «Закрыть» и «Срок», и без этого фокус падал на <body> — разобрать
-// несколько задач подряд клавиатурой было нельзя.
-let pendingFocus = null;
 
 function close() {
   if (!myDayOpen) return;
@@ -48,7 +41,6 @@ function close() {
   overlay.classList.remove("open");
   overlay.classList.add("hidden");
   closePicker();
-  pendingFocus = null;
   if (returnFocus && returnFocus.isConnected) returnFocus.focus();
   returnFocus = null;
 }
@@ -59,7 +51,6 @@ function open() {
   requestId += 1;
   returnFocus = document.activeElement;
   const panel = byId("my-day-panel");
-  pendingFocus = null;
   panel.inert = false;
   panel.setAttribute("aria-hidden", "false");
   panel.classList.add("open");
@@ -147,184 +138,6 @@ function ageLabel(task, section) {
   return `${days} ${dayUnit(days)}`;
 }
 
-function actionButton(label, icon, title, action, onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "my-day-task-action";
-  button.dataset.action = action;
-  button.title = title;
-  button.setAttribute("aria-label", title);
-  button.innerHTML = `${icon}<span class="my-day-task-action-label">${label}</span>`;
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-// Панель не обновляет доску под собой: после быстрого действия
-// перезагружаем и её, иначе закрытая задача остаётся на старом месте.
-async function refreshBoard(task) {
-  if (task.board_id === currentBoardId) await loadState();
-}
-
-// Запоминаем задачу и порядок строк на момент действия: после
-// перерисовки ищем ту же кнопку, а если задача ушла из списка —
-// следующую строку, чтобы клавиатурой можно было работать дальше.
-function rememberFocus(task, action) {
-  const ids = [...byId("my-day-content").querySelectorAll(".my-day-task")]
-    .map((row) => Number(row.dataset.taskId));
-  const index = ids.indexOf(task.id);
-  return {
-    taskId: task.id,
-    action,
-    following: index >= 0 ? ids.slice(index + 1) : ids,
-    preceding: index >= 0 ? ids.slice(0, index).reverse() : [],
-  };
-}
-
-// Отмена быстрых действий из тоста: пока он висит, задача
-// возвращается в исходную колонку или к прежнему сроку.
-async function undoClose(task, recurringTaskId) {
-  try {
-    await API.post(`/api/tasks/${task.id}/move`, {
-      column_id: task.column_id,
-      position: 0,
-    });
-    if (recurringTaskId) {
-      // Закрытие повторяющейся задачи создало следующую — отмена
-      // не должна оставлять лишнюю копию.
-      try {
-        await API.del(`/api/tasks/${recurringTaskId}`);
-      } catch (error) {
-        console.error(
-          "[QuestLog] Не удалось удалить следующую повторяющуюся задачу:",
-          error,
-        );
-      }
-    }
-    await refreshBoard(task);
-    await load();
-    showToast("Задача возвращена");
-  } catch (error) {
-    showToast(`Не удалось вернуть задачу: ${error.message || error}`);
-  }
-}
-
-async function undoDueDate(task) {
-  try {
-    await API.put(`/api/tasks/${task.id}`, { due_date: task.due_date || "" });
-    await refreshBoard(task);
-    await load();
-    showToast("Срок возвращён");
-  } catch (error) {
-    showToast(`Не удалось вернуть срок: ${error.message || error}`);
-  }
-}
-
-function restoreFocus() {
-  const pending = pendingFocus;
-  pendingFocus = null;
-  if (!myDayOpen || !pending) return;
-  const rowFor = (id) => document.querySelector(
-    `#my-day-content .my-day-task[data-task-id="${id}"]`,
-  );
-  const buttonFor = (row, action) => row && row.querySelector(
-    `.my-day-task-action[data-action="${action}"]`,
-  );
-  let target = buttonFor(rowFor(pending.taskId), pending.action);
-  for (const id of [...pending.following, ...pending.preceding]) {
-    if (target) break;
-    const row = rowFor(id);
-    target = buttonFor(row, pending.action) ||
-      (row && (row.querySelector(".my-day-task-action") ||
-        row.querySelector(".my-day-task-open")));
-  }
-  (target || byId("my-day-close-btn")).focus();
-}
-
-function closeAction(task) {
-  const button = actionButton(
-    "Закрыть",
-    ICONS.check,
-    `Закрыть задачу «${task.title}»`,
-    "close",
-    async () => {
-      pendingFocus = rememberFocus(task, "close");
-      button.disabled = true;
-      try {
-        const result = await API.post(`/api/tasks/${task.id}/move`, {
-          column_id: task.done_column_id,
-          position: 9999,
-        });
-        const recurringTaskId = result && result.recurring_task_id;
-        await refreshBoard(task);
-        await load();
-        showToast(
-          recurringTaskId ? "Задача закрыта, создана следующая" : "Задача закрыта",
-          {
-            actionLabel: "Отменить",
-            onAction: () => undoClose(task, recurringTaskId),
-          },
-        );
-        restoreFocus();
-      } catch (error) {
-        showToast(`Не удалось закрыть задачу: ${error.message || error}`);
-        button.disabled = false;
-        restoreFocus();
-      }
-    },
-  );
-  return button;
-}
-
-function dateAction(task) {
-  const field = document.createElement("div");
-  field.className = "my-day-task-date dp-field";
-
-  // Невидимый input — только якорь для того же календаря, что в карточке
-  // задачи: второй выбор даты в приложении не нужен.
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "my-day-task-date-input";
-  input.value = task.due_date || "";
-  input.readOnly = true;
-  input.tabIndex = -1;
-  input.setAttribute("aria-hidden", "true");
-  field.appendChild(input);
-
-  const button = actionButton(
-    "Срок",
-    ICONS.calendar,
-    `Перенести срок задачи «${task.title}»`,
-    "date",
-    () => {
-      closePicker();
-      openDatePicker(input);
-    },
-  );
-  input.addEventListener("change", async () => {
-    const next = input.value;
-    if (!next || next === task.due_date) return;
-    pendingFocus = rememberFocus(task, "date");
-    button.disabled = true;
-    try {
-      await API.put(`/api/tasks/${task.id}`, { due_date: next });
-      await refreshBoard(task);
-      await load();
-      showToast(`Срок перенесён на ${formatDate(next)}`, {
-        actionLabel: "Отменить",
-        onAction: () => undoDueDate(task),
-      });
-      restoreFocus();
-    } catch (error) {
-      input.value = task.due_date || "";
-      button.disabled = false;
-      showToast(`Не удалось перенести срок: ${error.message || error}`);
-      restoreFocus();
-    }
-  });
-  field.appendChild(button);
-  return field;
-}
-
 function renderTask(task, section) {
   const priority = PRIORITY_ORDER.includes(task.priority) ? task.priority : "normal";
   const priorityLabel = PRIORITY_LABEL[priority];
@@ -365,12 +178,6 @@ function renderTask(task, section) {
     }
   });
   row.appendChild(open);
-
-  const actions = document.createElement("div");
-  actions.className = "my-day-task-actions";
-  if (task.done_column_id) actions.appendChild(closeAction(task));
-  actions.appendChild(dateAction(task));
-  row.appendChild(actions);
   return row;
 }
 

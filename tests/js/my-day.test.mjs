@@ -1,6 +1,6 @@
 // Проверки «Моих сроков» без реальной базы: только синтетические задачи.
 // Отбор задач по исполнителю, done-колонке и сроку делает /api/my-day,
-// здесь — разделы, пустые группы и группировка по проекту.
+// здесь — разделы, пустые группы, группировка по проекту и карточка задачи.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -13,7 +13,7 @@ window.matchMedia = () => ({
   removeListener() {},
 });
 
-const { sectionFor, renderMyDay, bindMyDay } = await import(
+const { sectionFor, renderMyDay } = await import(
   "../../static/js/ui/my-day.js"
 );
 
@@ -114,36 +114,18 @@ test("в разделе «Сегодня» срок показывает кон�
   assert.equal(due.querySelector(".card-due-value").textContent, expected);
 });
 
-test("в задаче есть быстрые действия: закрыть и перенести срок", () => {
+test("в задаче нет кнопок действий: вся строка открывает карточку", () => {
   setupDom();
   renderMyDay([task({ done_column_id: 99 })]);
 
   const row = document.querySelector(".my-day-task");
   assert.ok(row);
+  assert.equal(row.querySelectorAll("button").length, 1);
   assert.equal(row.querySelector(".my-day-task-open").tagName, "BUTTON");
-  assert.equal(row.querySelector("button button"), null, "кнопки не вложены друг в друга");
-
-  const actions = [...row.querySelectorAll(".my-day-task-action")];
-  assert.deepEqual(
-    actions.map((button) => button.textContent.trim()),
-    ["Закрыть", "Срок"],
-  );
-  assert.equal(actions[0].title, "Закрыть задачу «Проверить сценарий»");
-  assert.equal(actions[1].title, "Перенести срок задачи «Проверить сценарий»");
-  assert.equal(
-    row.querySelector(".my-day-task-date-input").value,
-    dateKey(0),
-  );
+  assert.equal(row.querySelector(".my-day-task-action"), null);
+  assert.equal(row.querySelector(".my-day-task-actions"), null);
+  assert.equal(row.querySelector(".my-day-task-date-input"), null);
 });
-
-test("без завершающей колонки закрытие не показывается", () => {
-  setupDom();
-  renderMyDay([task({ done_column_id: null })]);
-
-  const actions = [...document.querySelectorAll(".my-day-task-action")];
-  assert.deepEqual(actions.map((button) => button.textContent.trim()), ["Срок"]);
-});
-
 
 test("срок выделен в просроченной задаче", () => {
   setupDom();
@@ -178,7 +160,6 @@ test("давность просрочки использует правильн�
     );
   }
 });
-
 
 test("задачи группируются по проекту внутри своего раздела", () => {
   setupDom();
@@ -216,202 +197,4 @@ test("задачи группируются по проекту внутри с�
     document.getElementById("my-day-content").textContent.includes("Future"),
     false,
   );
-});
-
-async function openPanel(responses) {
-  localStorage.setItem("tb_board_id", "99");
-  document.body.innerHTML = `
-    <button id="my-day-toggle-btn" aria-expanded="false"></button>
-    <div id="my-day-overlay" class="hidden"></div>
-    <div id="my-day-panel" aria-hidden="true">
-      <button id="my-day-close-btn"></button>
-      <p id="my-day-sub"></p>
-      <p id="my-day-status" hidden></p>
-      <div id="my-day-content"></div>
-    </div>
-    <div id="toast" class="hidden"></div>
-  `;
-  let call = 0;
-  globalThis.fetchCalls = [];
-  globalThis.fetch = async (url, options) => {
-    globalThis.fetchCalls.push({ url, options });
-    let payload = {};
-    if (url === "/api/my-day") {
-      const index = Math.min(call, responses.length - 1);
-      payload = { tasks: responses[index] };
-      call += 1;
-    } else if (options && options.method === "POST" && url.endsWith("/move")) {
-      // Закрытие в тесте считается повторяющимся: отмена должна
-      // убрать созданную следующую задачу.
-      payload = { recurring_task_id: 77 };
-    }
-    return {
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      text: async () => JSON.stringify(payload),
-    };
-  };
-  bindMyDay();
-  const toggle = document.getElementById("my-day-toggle-btn");
-  toggle.click();
-  const panel = document.getElementById("my-day-panel");
-  if (!panel.classList.contains("open")) {
-    // Предыдущий тест мог оставить панель открытой: тогда первый клик
-    // закрыл её, и нужен ещё один.
-    toggle.click();
-  }
-  for (let i = 0; i < 20; i++) {
-    if (document.querySelector(".my-day-task")) break;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
-
-async function undoFromToast() {
-  for (let i = 0; i < 30; i++) {
-    const action = document.querySelector("#toast .toast-action");
-    if (action) return action;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  return null;
-}
-
-test("после «Закрыть» фокус остаётся на следующей задаче", async () => {
-  const first = task({
-    id: 1,
-    done_column_id: 99,
-    due_date: dateKey(-1),
-    priority: "high",
-  });
-  const second = task({
-    id: 2,
-    done_column_id: 99,
-    due_date: dateKey(0),
-    priority: "normal",
-  });
-  await openPanel([[first, second], [second]]);
-
-  const rows = [...document.querySelectorAll(".my-day-task")];
-  assert.deepEqual(rows.map((row) => row.dataset.taskId), ["1", "2"]);
-
-  const close = rows[0].querySelector('.my-day-task-action[data-action="close"]');
-  assert.ok(close);
-  close.focus();
-  assert.equal(document.activeElement, close);
-  close.click();
-  for (let i = 0; i < 30; i++) {
-    if (document.querySelectorAll(".my-day-task").length === 1) break;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  const focused = document.activeElement;
-  assert.equal(focused.dataset.action, "close");
-  assert.equal(focused.closest(".my-day-task").dataset.taskId, "2");
-
-  document.getElementById("my-day-close-btn").click();
-});
-
-test("после «Срок» фокус возвращается на ту же задачу", async () => {
-  const first = task({ id: 1, done_column_id: 99, due_date: dateKey(0) });
-  const moved = task({ id: 1, done_column_id: 99, due_date: dateKey(1) });
-  await openPanel([[first], [moved]]);
-
-  const input = document.querySelector(".my-day-task-date-input");
-  input.value = dateKey(1);
-  input.dispatchEvent(new window.Event("change", { bubbles: true }));
-  for (let i = 0; i < 30; i++) {
-    const button = document.querySelector('.my-day-task-action[data-action="date"]');
-    if (button === document.activeElement) break;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  const focused = document.activeElement;
-  assert.equal(focused.dataset.action, "date");
-  assert.equal(focused.closest(".my-day-task").dataset.taskId, "1");
-});
-
-test("«Закрыть» можно отменить из тоста", async () => {
-  const first = task({
-    id: 1,
-    column_id: 5,
-    done_column_id: 99,
-    due_date: dateKey(-1),
-    priority: "high",
-  });
-  const second = task({
-    id: 2,
-    column_id: 5,
-    done_column_id: 99,
-    due_date: dateKey(0),
-  });
-  await openPanel([[first, second], [second], [first, second]]);
-
-  document
-    .querySelector('.my-day-task[data-task-id="1"] .my-day-task-action[data-action="close"]')
-    .click();
-  const undo = await undoFromToast();
-  assert.ok(undo, "в тосте должна появиться отмена");
-  assert.equal(undo.textContent, "Отменить");
-  assert.equal(document.getElementById("toast").classList.contains("hidden"), false);
-
-  undo.click();
-  for (let i = 0; i < 40; i++) {
-    if (
-      document.querySelector('.my-day-task[data-task-id="1"]') &&
-      !document.querySelector("#toast .toast-action")
-    ) break;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  const moves = globalThis.fetchCalls.filter(
-    (call) => call.url === "/api/tasks/1/move",
-  );
-  assert.equal(moves.length, 2, "закрытие и отмена — два переноса");
-  assert.equal(JSON.parse(moves[0].options.body).column_id, 99);
-  assert.equal(JSON.parse(moves[1].options.body).column_id, 5, "задача не вернулась в исходную колонку");
-  assert.ok(
-    globalThis.fetchCalls.some(
-      (call) => call.url === "/api/tasks/77" && call.options.method === "DELETE",
-    ),
-    "отмена закрытия должна убрать созданную следующую задачу",
-  );
-  assert.equal(document.querySelector("#toast .toast-action"), null);
-  assert.equal(document.getElementById("toast").classList.contains("hidden"), false);
-});
-
-test("«Срок» можно отменить из тоста", async () => {
-  const first = task({
-    id: 1,
-    column_id: 5,
-    done_column_id: 99,
-    due_date: dateKey(0),
-  });
-  const moved = task({
-    id: 1,
-    column_id: 5,
-    done_column_id: 99,
-    due_date: dateKey(1),
-  });
-  await openPanel([[first], [moved], [first]]);
-
-  const input = document.querySelector(".my-day-task-date-input");
-  input.value = dateKey(1);
-  input.dispatchEvent(new window.Event("change", { bubbles: true }));
-  const undo = await undoFromToast();
-  assert.ok(undo, "в тосте должна появиться отмена");
-  assert.equal(undo.textContent, "Отменить");
-
-  undo.click();
-  for (let i = 0; i < 40; i++) {
-    if (!document.querySelector("#toast .toast-action")) break;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  const puts = globalThis.fetchCalls.filter(
-    (call) => call.url === "/api/tasks/1" && call.options.method === "PUT",
-  );
-  assert.equal(puts.length, 2, "перенос и отмена — две правки срока");
-  assert.equal(JSON.parse(puts[0].options.body).due_date, dateKey(1));
-  assert.equal(JSON.parse(puts[1].options.body).due_date, dateKey(0), "старый срок не вернулся");
-  assert.equal(document.querySelector("#toast .toast-action"), null);
 });

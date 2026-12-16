@@ -2738,8 +2738,7 @@ html[data-theme="poster"] .toast-action:hover {
   --my-day-section-gap: 6px;
   --my-day-section-top: 9px;
   --my-day-project-pad: 6px 9px;
-  --my-day-task-pad: 6px 0 6px 9px;
-  --my-day-actions-pad: 8px;
+  --my-day-task-pad: 6px 9px;
   --my-day-task-main-gap: 2px;
   --my-day-due-thickness: 1px;
   --my-day-due-offset: 2px;
@@ -2920,54 +2919,6 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   text-align: left;
   cursor: pointer;
 }
-.my-day-task-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  padding-right: var(--my-day-actions-pad);
-}
-.my-day-task-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border: var(--border-width) solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  color: var(--text-muted);
-  font-family: var(--font-display);
-  font-size: 10px;
-  line-height: 1;
-  cursor: pointer;
-}
-.my-day-task-action:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-raised);
-  color: var(--text);
-}
-.my-day-task-action:disabled { cursor: wait; opacity: 0.6; }
-.my-day-task-action .icon {
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-}
-.my-day-task-date {
-  position: relative;
-  display: flex;
-}
-/* Настоящий input нужен только как якорь календаря: нажимается
-   кнопка «Срок», а попап позиционируется по этому полю. */
-.my-day-task-date-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
 .my-day-task-main {
   display: flex;
   min-width: 0;
@@ -3028,13 +2979,6 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   text-underline-offset: var(--my-day-due-offset);
 }
 .my-day-task .card-stamp--normal { color: var(--text); }
-/* На узкой панели подписи быстрых действий уступают место значкам:
-   название задачи важнее, а aria-label у кнопок остаётся. */
-@media (max-width: 380px) {
-  .my-day-task-action { padding: 5px; }
-  .my-day-task-action-label { display: none; }
-  .my-day-task-actions { padding-right: 6px; }
-}
 .my-day-empty {
   margin: 0;
   padding: 1px 0 2px;
@@ -5903,11 +5847,6 @@ select:not([multiple]) {
 
 /* Узкие экраны: крупнее зоны нажатия в панелях. */
 @media (max-width: 480px) {
-  .my-day-task-action {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-  }
   #board-menu-search {
     min-height: 44px;
   }
