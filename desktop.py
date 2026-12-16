@@ -151,14 +151,10 @@ def start_server(port):
 # Tray icon
 # ============================================================
 def make_icon_image():
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.polygon([(32, 3), (61, 32), (32, 61), (3, 32)], fill=(91, 91, 214, 255))
-    d.polygon([(32, 13), (51, 32), (32, 51), (13, 32)], fill=(18, 19, 24, 255))
-    d.polygon([(32, 24), (40, 32), (32, 40), (24, 32)], fill=(201, 169, 106, 255))
-    return img
+    with Image.open(server.resource_path("static", "questlog.png")) as source:
+        return source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
 
 
 def on_show(*_):
@@ -391,8 +387,9 @@ def run_ui(port, start_hidden):
         webview.settings["ALLOW_DOWNLOADS"] = True
 
     url = f"http://{HOST}:{port}/"
-    icon_file = "questlog.ico" if os.name == "nt" else "questlog.png"
-    app_icon = server.resource_path("static", icon_file)
+    app_icon = server.resource_path(
+        "static", "questlog.ico" if os.name == "nt" else "questlog.png"
+    )
     window = webview.create_window(
         "QuestLog Personal",
         url,
