@@ -124,6 +124,12 @@
     </button>
   </div>
   <div class="topbar-right">
+    <button id="notifications-btn" class="icon-btn notifications-btn" type="button"
+            title="Напоминания" aria-label="Напоминания" aria-haspopup="dialog"
+            aria-expanded="false" aria-controls="notifications-panel" hidden>
+      <span data-icon="bell" aria-hidden="true"></span>
+      <span id="notifications-badge" class="notifications-badge" hidden></span>
+    </button>
     <button id="new-task-btn" class="btn-primary" title="Новая задача (N)" aria-label="Создать задачу">
       <span class="new-task-label">+ Задача</span><span class="new-task-mobile-icon" aria-hidden="true">+</span>
     </button>
@@ -968,6 +974,22 @@
     <footer class="board-menu-footer">
       <button id="board-menu-create" class="board-menu-create" type="button">+ Создать доску</button>
     </footer>
+  </section>
+</div>
+
+<!-- Встроенная панель напоминаний: заменяет системные всплывающие уведомления. -->
+<div id="notifications-panel" class="notifications-panel hidden">
+  <section class="notifications-card" role="dialog" aria-labelledby="notifications-title" tabindex="-1">
+    <header class="notifications-header">
+      <div class="notifications-title-row">
+        <strong id="notifications-title">Напоминания</strong>
+        <button id="notifications-close" class="notifications-close" type="button"
+                aria-label="Закрыть напоминания">×</button>
+      </div>
+      <p id="notifications-subtitle" class="notifications-subtitle"></p>
+    </header>
+    <div id="notifications-list" class="notifications-list"></div>
+    <p id="notifications-empty" class="notifications-empty" hidden>Нет задач, требующих внимания.</p>
   </section>
 </div>
 

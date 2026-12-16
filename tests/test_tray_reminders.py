@@ -1,8 +1,9 @@
 """Тесты напоминаний desktop-режима (desktop.py).
 
-Проверяют тихие часы (в том числе переход через полночь) и выборку
-напоминаний: просроченные/сегодняшние задачи и давно не обновлявшиеся задачи.
-GUI-часть (балуны, меню, клик) юнит-тестами не покрывается.
+Проверяют выборку напоминаний (просроченные/сегодняшние и давно не
+обновлявшиеся задачи), обновление снимка для меню трея и API для
+встроенной панели в окне приложения. Системные всплывающие уведомления
+больше не показываются.
 """
 
 import datetime
@@ -25,51 +26,6 @@ def make_task(client, board_id, column_id, title, **fields):
     response = client.post("/api/tasks", json=payload)
     assert response.status_code == 201, response.get_json()
     return response.get_json()
-
-
-# ============================================================
-# Тихие часы
-# ============================================================
-
-def test_quiet_hours_default_cross_midnight(monkeypatch):
-    monkeypatch.delenv("QUESTLOG_QUIET_START", raising=False)
-    monkeypatch.delenv("QUESTLOG_QUIET_END", raising=False)
-
-    at_night = datetime.datetime(2026, 12, 4, 23, 30)
-    at_morning = datetime.datetime(2026, 12, 5, 7, 59)
-    at_end = datetime.datetime(2026, 12, 5, 8, 0)
-    at_day = datetime.datetime(2026, 12, 4, 12, 0)
-
-    assert desktop.in_quiet_hours(at_night)
-    assert desktop.in_quiet_hours(at_morning)
-    assert not desktop.in_quiet_hours(at_end)
-    assert not desktop.in_quiet_hours(at_day)
-
-
-def test_quiet_hours_same_day(monkeypatch):
-    monkeypatch.setenv("QUESTLOG_QUIET_START", "13:00")
-    monkeypatch.setenv("QUESTLOG_QUIET_END", "15:00")
-
-    assert desktop.in_quiet_hours(datetime.datetime(2026, 12, 4, 13, 0))
-    assert desktop.in_quiet_hours(datetime.datetime(2026, 12, 4, 14, 59))
-    assert not desktop.in_quiet_hours(datetime.datetime(2026, 12, 4, 15, 0))
-    assert not desktop.in_quiet_hours(datetime.datetime(2026, 12, 4, 12, 59))
-
-
-def test_quiet_hours_equal_disables_mute(monkeypatch):
-    monkeypatch.setenv("QUESTLOG_QUIET_START", "09:00")
-    monkeypatch.setenv("QUESTLOG_QUIET_END", "09:00")
-
-    assert not desktop.in_quiet_hours(datetime.datetime(2026, 12, 4, 9, 0))
-
-
-def test_quiet_hours_bad_value_falls_back(monkeypatch):
-    monkeypatch.setenv("QUESTLOG_QUIET_START", "не время")
-    monkeypatch.setenv("QUESTLOG_QUIET_END", "08:00")
-
-    start, end = desktop.quiet_hours()
-    assert start == datetime.time(22, 0)
-    assert end == datetime.time(8, 0)
 
 
 # ============================================================
@@ -131,7 +87,7 @@ def test_collect_reminders_skips_future_due_without_movement(client, board):
     assert task["id"] not in {item["task_id"] for item in reminders}
 
 
-def test_refresh_reminders_sends_one_daily_summary(monkeypatch):
+def test_refresh_reminders_updates_snapshot_without_system_toast(monkeypatch):
     reminders = [
         {
             "task_id": 1,
@@ -141,20 +97,10 @@ def test_refresh_reminders_sends_one_daily_summary(monkeypatch):
             "kind": "due",
             "detail": "срок сегодня",
         },
-        {
-            "task_id": 3,
-            "board_id": 2,
-            "title": "Проверить сборку",
-            "board_name": "Рабочая доска",
-            "kind": "stale",
-            "detail": "без изменений 14 дн.",
-        },
     ]
     notifications = []
     monkeypatch.setattr(desktop, "_collect_reminders", lambda: reminders)
     monkeypatch.setattr(desktop, "_reminders", [])
-    monkeypatch.setattr(desktop, "_pending_reminder", None)
-    monkeypatch.setattr(desktop, "_last_notified_day", "")
     monkeypatch.setattr(
         desktop,
         "_icon",
@@ -164,14 +110,27 @@ def test_refresh_reminders_sends_one_daily_summary(monkeypatch):
             notify=lambda message, title: notifications.append((title, message)),
         ),
     )
-    now = datetime.datetime(2026, 12, 6, 10, 0)
 
-    desktop.refresh_reminders(now)
-    desktop.refresh_reminders(now)
+    desktop.refresh_reminders()
 
-    assert len(notifications) == 1
-    title, message = notifications[0]
-    assert title == "2 задачи требуют внимания"
-    assert "Сдать отчёт" in message
-    assert "Рабочая доска" in message
-    assert "срок сегодня" in message
+    assert desktop._reminders_snapshot() == reminders
+    assert notifications == []
+
+
+def test_api_reminders_returns_items_for_in_app_panel(client, board):
+    board_id, columns = board
+    today = datetime.date.today()
+    task = make_task(
+        client, board_id, columns["Todo"], "Сдать отчёт",
+        due_date=today.isoformat(),
+    )
+
+    response = client.get("/api/reminders")
+
+    assert response.status_code == 200
+    reminders = response.get_json()["reminders"]
+    found = [item for item in reminders if item["task_id"] == task["id"]]
+    assert len(found) == 1
+    assert found[0]["board_id"] == board_id
+    assert found[0]["kind"] == "due"
+    assert "срок" in found[0]["detail"]

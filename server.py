@@ -1509,6 +1509,7 @@ def enforce_board_access():
         "admin_list_users", "admin_create_user", "admin_approve_user",
         "admin_update_user", "admin_reset_password", "admin_delete_user",
         "admin_transfer_superadmin", "admin_list_security_events",
+        "_reminders_route",
     }
     if endpoint in non_board_endpoints:
         return None

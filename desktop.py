@@ -50,16 +50,12 @@ _icon = None           # pystray.Icon
 _quitting = False
 _tray_ok = False
 
-# Напоминания в трее: срок и давно не обновлявшиеся задачи.
-# Сводное уведомление показывается не чаще одного раза в день.
+# Напоминания: срок и давно не обновлявшиеся задачи.
+# Показываются в меню трея и встроенной панели в окне приложения.
 REMINDER_POLL_SECONDS = 60
 REMINDER_LIMIT = 4
-REMINDER_DAILY_HOUR = 9
-REMINDER_NOTIFICATION_CLICK = 1029  # NIN_BALLOONUSERCLICK в Windows
-_reminders = []           # снимок для меню трея (dict-записи)
+_reminders = []           # снимок для меню трея и панели в приложении
 _reminders_lock = threading.Lock()
-_pending_reminder = None   # задача, к карточке которой ведёт клик по балуну
-_last_notified_day = ""
 
 
 # ============================================================
@@ -83,6 +79,15 @@ def show_window():
 @server.app.route("/focus", methods=["POST"])
 def _focus_route():
     return jsonify({"ok": show_window()})
+
+
+@server.app.route("/api/reminders")
+def _reminders_route():
+    """Список напоминаний для встроенной панели в окне приложения."""
+    found = _collect_reminders()
+    with _reminders_lock:
+        _reminders[:] = found
+    return jsonify({"reminders": found})
 
 
 # ============================================================
@@ -119,37 +124,8 @@ def save_port(port):
 
 
 # ============================================================
-# Reminders: due and stale tasks, quiet hours, click to card
+# Reminders: due and stale tasks, click to card
 # ============================================================
-def _clock(value, fallback):
-    try:
-        hour, minute = str(value).strip().split(":", 1)
-        return datetime.time(int(hour), int(minute))
-    except Exception:
-        return fallback
-
-
-def quiet_hours():
-    """Тихие часы из окружения; по умолчанию 22:00–08:00."""
-    start = _clock(os.environ.get("QUESTLOG_QUIET_START", "22:00"),
-                   datetime.time(22, 0))
-    end = _clock(os.environ.get("QUESTLOG_QUIET_END", "08:00"),
-                 datetime.time(8, 0))
-    return start, end
-
-
-def in_quiet_hours(now=None):
-    """Тихие часы могут пересекать полночь (22:00–08:00)."""
-    now = now or datetime.datetime.now()
-    start, end = quiet_hours()
-    if start == end:
-        return False
-    current = now.time()
-    if start < end:
-        return start <= current < end
-    return current >= start or current < end
-
-
 def _short_due(value):
     try:
         return datetime.date.fromisoformat(str(value)[:10]).strftime("%d.%m")
@@ -230,34 +206,6 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _show_reminder_notification(reminder, reminder_count=1):
-    global _pending_reminder
-    if not _icon or not getattr(_icon, "HAS_NOTIFICATION", False):
-        return
-    with _reminders_lock:
-        _pending_reminder = reminder
-    if reminder_count % 10 == 1 and reminder_count % 100 != 11:
-        task_word = "задача"
-        verb = "требует"
-    elif 2 <= reminder_count % 10 <= 4 and not 12 <= reminder_count % 100 <= 14:
-        task_word = "задачи"
-        verb = "требуют"
-    else:
-        task_word = "задач"
-        verb = "требуют"
-    title = _clip(f"{reminder_count} {task_word} {verb} внимания", 60)
-    message = _clip(
-        f"«{reminder['title']}» · доска «{reminder['board_name']}» · "
-        f"{reminder['detail']}. "
-        "Нажмите, чтобы открыть карточку.",
-        220,
-    )
-    try:
-        _icon.notify(message, title)
-    except Exception as e:  # pragma: no cover — оболочка без уведомлений
-        print(f"[QuestLog] Напоминание не показано: {e}", file=sys.stderr)
-
-
 def open_task_card(reminder):
     """Показать окно и открыть карточку задачи через мост в JS.
 
@@ -283,15 +231,8 @@ def open_task_card(reminder):
             continue
 
 
-def _open_pending_reminder():
-    with _reminders_lock:
-        reminder = _pending_reminder
-    open_task_card(reminder)
-
-
-def refresh_reminders(now=None):
-    """Обновить меню трея и, вне тихих часов, показать дневную сводку."""
-    global _last_notified_day
+def refresh_reminders():
+    """Обновить список напоминаний для меню трея и панели в приложении."""
     found = _collect_reminders()
     with _reminders_lock:
         _reminders[:] = found
@@ -300,19 +241,6 @@ def refresh_reminders(now=None):
             _icon.update_menu()
         except Exception:
             pass
-    if not _icon or not getattr(_icon, "HAS_NOTIFICATION", False):
-        return
-
-    now = now or datetime.datetime.now()
-    if in_quiet_hours(now) or now.hour < REMINDER_DAILY_HOUR:
-        return
-
-    day = now.date().isoformat()
-    if day == _last_notified_day or not found:
-        return
-
-    _show_reminder_notification(found[0], len(found))
-    _last_notified_day = day
 
 
 def _reminder_loop():
@@ -420,28 +348,6 @@ def _reminder_menu_click(index):
         open_task_card(items[index])
 
 
-def _tray_icon_class():
-    """На Windows ловим клик по балуну и открываем карточку задачи.
-
-    Штатный pystray не отдаёт NIN_BALLOONUSERCLICK в WM_NOTIFY, поэтому
-    подменяем только обработчик уведомлений, остальное — базовое поведение.
-    На других ОС класс остаётся обычным.
-    """
-    import pystray
-
-    if os.name != "nt":
-        return pystray.Icon
-
-    class ReminderIcon(pystray.Icon):
-        def _on_notify(self, wparam, lparam):
-            if (lparam & 0xFFFF) == REMINDER_NOTIFICATION_CLICK:
-                threading.Thread(target=_open_pending_reminder, daemon=True).start()
-                return
-            return super()._on_notify(wparam, lparam)
-
-    return ReminderIcon
-
-
 def on_open_data_folder(*_):
     try:
         if os.name == "nt":
@@ -518,7 +424,7 @@ def setup_tray():
             pystray.MenuItem("Папка с данными", on_open_data_folder),
             pystray.MenuItem("Выход", on_quit),
         )
-        icon = _tray_icon_class()("QuestLog Personal", make_icon_image(), "QuestLog Personal", menu)
+        icon = pystray.Icon("QuestLog Personal", make_icon_image(), "QuestLog Personal", menu)
         _icon = icon
         t = threading.Thread(target=icon.run, name="taskboard-tray", daemon=True)
         t.start()

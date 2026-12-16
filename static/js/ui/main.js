@@ -56,6 +56,7 @@ import { bindTaskFilters, persistTaskFilterSelection } from "./filters.js";
 import { initPriorityPickers } from "./priority-picker.js";
 import { initSelectPickers } from "./select-picker.js";
 import { bindMobileShell } from "./mobile-shell.js";
+import { bindNotifications } from "./notifications.js";
 
 async function boot() {
   renderIcons();
@@ -209,6 +210,7 @@ function bindGlobalEvents() {
   bindProjectDrawer();
   bindCommandPalette();
   bindBackups();
+  bindNotifications();
   bindTaskFilters(renderBoard);
   // Просмотрщик файлов общий для вложений задачи и документов проекта.
   bindFileLightbox();
