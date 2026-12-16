@@ -391,6 +391,8 @@ def run_ui(port, start_hidden):
         webview.settings["ALLOW_DOWNLOADS"] = True
 
     url = f"http://{HOST}:{port}/"
+    icon_file = "questlog.ico" if os.name == "nt" else "questlog.png"
+    app_icon = server.resource_path("static", icon_file)
     window = webview.create_window(
         "QuestLog Personal",
         url,
@@ -411,7 +413,8 @@ def run_ui(port, start_hidden):
             pass
 
     try:
-        webview.start(private_mode=False)  # сохраняет localStorage между запусками
+        # Иконка окна в панели задач; в exe она же вшита ресурсом.
+        webview.start(private_mode=False, icon=app_icon)
     finally:
         if _icon:
             try:

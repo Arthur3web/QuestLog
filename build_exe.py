@@ -93,6 +93,8 @@ def main():
     if windowed:
         # Personal живёт в трее и окне; отдельное окно консоли не нужно.
         cmd.insert(5, "--windowed")
+    if os.name == "nt":
+        cmd.extend(["--icon", os.path.join(ROOT, "static", "questlog.ico")])
     print("build_exe: " + " ".join(cmd[:6]) + " …")
     result = subprocess.run(cmd, cwd=ROOT)
     if result.returncode != 0:
