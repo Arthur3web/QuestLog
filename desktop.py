@@ -51,7 +51,7 @@ _quitting = False
 _tray_ok = False
 
 # Напоминания: срок и давно не обновлявшиеся задачи.
-# Показываются в меню трея и встроенной панели в окне приложения.
+# Показываются в меню трея; системных всплывающих уведомлений нет.
 REMINDER_POLL_SECONDS = 60
 REMINDER_LIMIT = 4
 _reminders = []           # снимок для меню трея и панели в приложении
@@ -79,15 +79,6 @@ def show_window():
 @server.app.route("/focus", methods=["POST"])
 def _focus_route():
     return jsonify({"ok": show_window()})
-
-
-@server.app.route("/api/reminders")
-def _reminders_route():
-    """Список напоминаний для встроенной панели в окне приложения."""
-    found = _collect_reminders()
-    with _reminders_lock:
-        _reminders[:] = found
-    return jsonify({"reminders": found})
 
 
 # ============================================================
@@ -232,7 +223,7 @@ def open_task_card(reminder):
 
 
 def refresh_reminders():
-    """Обновить список напоминаний для меню трея и панели в приложении."""
+    """Обновить список напоминаний для меню трея."""
     found = _collect_reminders()
     with _reminders_lock:
         _reminders[:] = found

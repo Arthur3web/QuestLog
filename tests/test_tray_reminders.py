@@ -1,9 +1,8 @@
 """Тесты напоминаний desktop-режима (desktop.py).
 
 Проверяют выборку напоминаний (просроченные/сегодняшние и давно не
-обновлявшиеся задачи), обновление снимка для меню трея и API для
-встроенной панели в окне приложения. Системные всплывающие уведомления
-больше не показываются.
+обновлявшиеся задачи) и обновление снимка для меню трея. Системные
+всплывающие уведомления больше не показываются.
 """
 
 import datetime
@@ -115,22 +114,3 @@ def test_refresh_reminders_updates_snapshot_without_system_toast(monkeypatch):
 
     assert desktop._reminders_snapshot() == reminders
     assert notifications == []
-
-
-def test_api_reminders_returns_items_for_in_app_panel(client, board):
-    board_id, columns = board
-    today = datetime.date.today()
-    task = make_task(
-        client, board_id, columns["Todo"], "Сдать отчёт",
-        due_date=today.isoformat(),
-    )
-
-    response = client.get("/api/reminders")
-
-    assert response.status_code == 200
-    reminders = response.get_json()["reminders"]
-    found = [item for item in reminders if item["task_id"] == task["id"]]
-    assert len(found) == 1
-    assert found[0]["board_id"] == board_id
-    assert found[0]["kind"] == "due"
-    assert "срок" in found[0]["detail"]
