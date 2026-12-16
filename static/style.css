@@ -2918,6 +2918,21 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.12s;
+}
+.my-day-task-open::after {
+  content: "›";
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1;
+}
+.my-day-task-open:hover::after,
+.my-day-task-open:focus-visible::after {
+  color: var(--accent);
 }
 .my-day-task-main {
   display: flex;
