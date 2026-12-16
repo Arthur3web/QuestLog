@@ -4020,15 +4020,13 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
   }
   .calendar-filters { flex-wrap: wrap; }
   .calendar-filters .cal-filter { min-height: 44px; }
-  .project-drawer { width: 100vw; }
   .project-drawer {
+    width: 100vw;
     top: 0;
     bottom: 0;
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .project-tabs { gap: 6px; padding: 8px 10px; }
-  .project-tab { min-height: 44px; padding: 8px 5px; }
   .project-drawer-header .modal-close { width: 44px; height: 44px; }
   .project-drawer-body { padding: 12px 10px 18px; }
   .modal input,
@@ -5418,12 +5416,7 @@ html[data-theme="poster"] .cal-filter.active {
     min-height: 44px;
     font-size: 13px;
   }
-  .project-archived-restore {
-    min-width: 76px;
-    min-height: 44px;
-    padding: 8px 14px;
-    font-size: 13px;
-  }
+  .project-archived-restore { min-height: 44px; }
   .project-form-row .footer-actions { width: 100%; }
   .project-form-row .footer-actions button { flex: 1 1 0; min-height: 44px; }
   .project-form-date input { min-height: 44px; }
