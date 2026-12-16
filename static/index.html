@@ -31,8 +31,18 @@
   // main.js выставляет window.TaskBoard только после успешного boot().
   // ----------------------------------------------------------
   window.addEventListener("DOMContentLoaded", function () {
-    setTimeout(function () {
+    // Даём модулям время загрузиться: на медленном старте WebView
+    // граф из десятков файлов может собираться дольше 300 мс, и ранняя
+    // проверка показывала ошибку, хотя приложение уже запускалось.
+    var attempts = 0;
+    var maxAttempts = 50;
+    (function checkStarted() {
       if (window.TaskBoard) return;
+      attempts += 1;
+      if (attempts < maxAttempts) {
+        setTimeout(checkStarted, 200);
+        return;
+      }
       console.error(
         "[QuestLog] Приложение не запустилось: похоже, один из JS-модулей " +
           "не разобрался браузером. Проверьте синтаксис: python check_js.py",
@@ -44,7 +54,7 @@
         "QuestLog не запустился: ошибка в JS-модуле.<br>" +
         "Запустите <b>python check_js.py</b> — он укажет файл и строку." +
         "</div>";
-    }, 300);
+    })();
   });
 </script>
 </head>
