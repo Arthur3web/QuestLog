@@ -476,7 +476,7 @@ test("старая запись без viewId возвращает выбран�
   assert.equal(document.getElementById("saved-view-delete").hidden, false);
 });
 
-test("явные «Текущие фильтры» не превращаются в вид после перезагрузки", () => {
+test("явные «Без сохранённого вида» не превращаются в вид после перезагрузки", () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     views: [
       {
@@ -502,12 +502,12 @@ test("явные «Текущие фильтры» не превращаются
   bindTaskFilters(() => {});
 
   const select = document.getElementById("saved-view-select");
-  assert.equal(select.value, "", "явный выбор «Текущие фильтры» должен сохраниться");
+  assert.equal(select.value, "", "явный выбор «Без сохранённого вида» должен сохраниться");
   assert.equal(store.taskFilters.assigneeId, "1", "фильтр при этом восстанавливается");
   assert.equal(document.getElementById("saved-view-delete").hidden, true);
 });
 
-test("«Текущие фильтры» при выбранном виде сбрасывают фильтры вида и сохраняются после перезагрузки", () => {
+test("«Без сохранённого вида» при выбранном виде сбрасывают фильтры вида и сохраняются после перезагрузки", () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     views: [
       {
@@ -545,7 +545,7 @@ test("«Текущие фильтры» при выбранном виде сб�
   assert.equal(
     select.value,
     "",
-    "явный выбор «Текущие фильтры» должен примениться сразу",
+    "явный выбор «Без сохранённого вида» должен примениться сразу",
   );
   assert.equal(store.taskFilters.assigneeId, "", "фильтры вида должны сброситься");
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -563,12 +563,12 @@ test("«Текущие фильтры» при выбранном виде сб�
   assert.equal(
     reloaded.value,
     "",
-    "после перезагрузки должен остаться «Текущие фильтры»",
+    "после перезагрузки должен остаться «Без сохранённого вида»",
   );
   assert.equal(store.taskFilters.assigneeId, "");
 });
 
-test("возврат к «Текущие фильтры» восстанавливает ручные фильтры и поиск", () => {
+test("возврат к «Без сохранённого вида» восстанавливает ручные фильтры и поиск", () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     views: [
       {
@@ -739,7 +739,7 @@ test("переключение доски не переносит её вид н
   assert.equal(localStorage.getItem("tb_board_id"), String(BOARD_ID));
 });
 
-test("старый формат без viewId: выбраны «Текущие фильтры», но фильтры вида применились", () => {
+test("старый формат без viewId: выбраны «Без сохранённого вида», но фильтры вида применились", () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     views: [
       {
@@ -767,7 +767,7 @@ test("старый формат без viewId: выбраны «Текущие �
   assert.equal(
     select.value,
     "",
-    "в старом формате без viewId список должен показать «Текущие фильтры»",
+    "в старом формате без viewId список должен показать «Без сохранённого вида»",
   );
   assert.equal(
     store.taskFilters.assigneeId,
@@ -829,7 +829,7 @@ test("переключение на доску без сохранённых н�
   assert.equal(
     select.value,
     "",
-    "на доске без настроек должен быть «Текущие фильтры»",
+    "на доске без настроек должен быть «Без сохранённого вида»",
   );
   assert.equal(
     [...select.options].some(item => item.textContent === "Вид A"),

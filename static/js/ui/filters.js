@@ -21,7 +21,7 @@ let onChange = () => {};
 let savedViews = [];
 let selectedViewId = "";
 // Ручной набор фильтров и поиска, который был до выбора сохранённого вида.
-// Его возвращает пункт «Текущие фильтры».
+// Его возвращает пункт «Без сохранённого вида».
 let manualFilters = { ...EMPTY_FILTERS };
 let manualQuery = "";
 let filterPanelReturnFocus = null;
@@ -70,7 +70,7 @@ function readBoardSettings() {
       : [];
     const selection = value.selection || {};
     // В старых записях viewId нет вовсе. Это нужно отличать от явного
-    // «Текущие фильтры» (viewId: ""): только для старых записей вид
+    // «Без сохранённого вида» (viewId: ""): только для старых записей вид
     // нужно будет найти по совпадению фильтров, иначе после перезагрузки
     // выбранный тогда вид снова стал бы выбранным вопреки выбору.
     const hasViewId = typeof selection.viewId === "string";
@@ -182,7 +182,7 @@ function populateAssignees() {
 
 function populateSavedViews() {
   const select = byId("saved-view-select");
-  select.replaceChildren(new Option("Текущие фильтры", ""));
+  select.replaceChildren(new Option("Без сохранённого вида", ""));
   savedViews.forEach(view => select.add(new Option(view.name, view.id)));
   select.value = selectedViewId;
   if (select.value !== selectedViewId) selectedViewId = "";
@@ -231,7 +231,7 @@ function restoreBoardSettings() {
   const selectedById = settings.views.find(view => view.id === settings.selection.viewId);
   // Старые записи не хранят id вида, но выбранный тогда вид должен
   // остаться выбранным: находим его по фильтрам и поиску. Если же id
-  // записан явно (в том числе пустой — «Текущие фильтры»), следуем ему,
+  // записан явно (в том числе пустой — «Без сохранённого вида»), следуем ему,
   // чтобы осознанный отказ от вида не отменялся перезагрузкой.
   const selected = settings.selection.hasViewId
     ? (selectedById && sameSelection(selectedById) ? selectedById : null)
@@ -447,8 +447,8 @@ export function bindTaskFilters(render) {
       applySavedView(view);
       return;
     }
-    // «Текущие фильтры» — фильтры без сохранённого вида. Возвращаем
-    // ручной набор, который был до выбора вида, а не оставляем фильтры вида.
+    // «Без сохранённого вида» — это ручные фильтры. Возвращаем набор,
+    // который был до выбора вида, а не оставляем фильтры вида.
     selectedViewId = "";
     setTaskFilters({ ...manualFilters });
     setSearchQuery(manualQuery);
