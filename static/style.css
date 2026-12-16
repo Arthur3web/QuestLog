@@ -2988,6 +2988,8 @@ html[data-theme="poster"] .my-day-summary-item strong { color: var(--poster-pape
 .my-day-task .card-due.overdue { --my-day-due-color: var(--danger); }
 .my-day-task .card-due.due-soon { --my-day-due-color: var(--accent); }
 .my-day-task .card-due .card-due-value {
+  color: var(--text);
+  font-weight: 700;
   text-decoration: underline;
   text-decoration-color: var(--my-day-due-color);
   text-decoration-thickness: var(--my-day-due-thickness);
