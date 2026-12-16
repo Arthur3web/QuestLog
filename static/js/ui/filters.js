@@ -20,6 +20,10 @@ const DUE_FILTERS = new Set(["overdue", "today", "week", "none"]);
 let onChange = () => {};
 let savedViews = [];
 let selectedViewId = "";
+// Ручной набор фильтров и поиска, который был до выбора сохранённого вида.
+// Его возвращает пункт «Текущие фильтры».
+let manualFilters = { ...EMPTY_FILTERS };
+let manualQuery = "";
 let filterPanelReturnFocus = null;
 let filterPanelCloseTimer = null;
 const mobileFilterPanel = window.matchMedia("(max-width: 720px)");
@@ -70,6 +74,7 @@ function readBoardSettings() {
     // нужно будет найти по совпадению фильтров, иначе после перезагрузки
     // выбранный тогда вид снова стал бы выбранным вопреки выбору.
     const hasViewId = typeof selection.viewId === "string";
+    const hasManual = Boolean(selection.manualFilters && typeof selection.manualFilters === "object");
     return {
       views,
       selection: {
@@ -77,6 +82,9 @@ function readBoardSettings() {
         viewId: hasViewId ? selection.viewId : "",
         filters: normalizeFilters(selection.filters),
         query: normalizeQuery(selection.query),
+        hasManual,
+        manualFilters: normalizeFilters(selection.manualFilters),
+        manualQuery: normalizeQuery(selection.manualQuery),
       },
     };
   } catch (error) {
@@ -96,6 +104,8 @@ function writeBoardSettings(selection = null) {
           viewId: selectedViewId,
           filters: taskFilters,
           query: searchQuery,
+          manualFilters,
+          manualQuery,
         },
       }),
     );
@@ -227,10 +237,24 @@ function restoreBoardSettings() {
     ? (selectedById && sameSelection(selectedById) ? selectedById : null)
     : settings.views.find(sameSelection) || null;
   selectedViewId = selected ? selected.id : "";
-  setTaskFilters(normalizeFilters(settings.selection.filters));
-  setSearchQuery(normalizeQuery(settings.selection.query));
+  const filters = normalizeFilters(settings.selection.filters);
+  const query = normalizeQuery(settings.selection.query);
+  if (selected) {
+    manualFilters = settings.selection.hasManual
+      ? normalizeFilters(settings.selection.manualFilters)
+      : { ...EMPTY_FILTERS };
+    manualQuery = settings.selection.hasManual
+      ? normalizeQuery(settings.selection.manualQuery)
+      : "";
+  } else {
+    manualFilters = { ...filters };
+    manualQuery = query;
+  }
+  setTaskFilters(filters);
+  setSearchQuery(query);
   byId("search-input").value = searchQuery;
   populateAssignees();
+  if (!selected) rememberManualSelection();
   populateSavedViews();
   syncControls();
 }
@@ -240,9 +264,15 @@ function persistSelection() {
   return writeBoardSettings();
 }
 
+function rememberManualSelection() {
+  manualFilters = { ...taskFilters };
+  manualQuery = searchQuery;
+}
+
 function updateFilters(patch) {
   setTaskFilters({ ...taskFilters, ...patch });
   selectedViewId = "";
+  rememberManualSelection();
   populateSavedViews();
   syncControls();
   persistSelection();
@@ -250,6 +280,7 @@ function updateFilters(patch) {
 }
 
 function applySavedView(view) {
+  if (!selectedViewId) rememberManualSelection();
   setTaskFilters(normalizeFilters(view.filters));
   setSearchQuery(normalizeQuery(view.query));
   byId("search-input").value = searchQuery;
@@ -306,12 +337,17 @@ async function deleteSelectedView() {
   });
   if (!confirmed) return;
   const previousViews = savedViews;
+  const previousManualFilters = { ...manualFilters };
+  const previousManualQuery = manualQuery;
   savedViews = savedViews.filter(item => item.id !== view.id);
   selectedViewId = "";
+  rememberManualSelection();
   populateSavedViews();
   if (!persistSelection()) {
     savedViews = previousViews;
     selectedViewId = view.id;
+    manualFilters = previousManualFilters;
+    manualQuery = previousManualQuery;
     populateSavedViews();
   }
 }
@@ -366,10 +402,10 @@ export function persistTaskFilterSelection() {
     )
   ) {
     selectedViewId = "";
-    populateSavedViews();
   }
-  syncControls();
+  if (!selectedViewId) rememberManualSelection();
   populateSavedViews();
+  syncControls();
   persistSelection();
 }
 
@@ -407,15 +443,22 @@ export function bindTaskFilters(render) {
   byId("task-filters-overlay").addEventListener("click", () => setPanelOpen(false));
   byId("saved-view-select").addEventListener("change", event => {
     const view = savedViews.find(item => item.id === event.target.value);
-    if (view) applySavedView(view);
-    else {
-      // Явный отказ от сохранённого вида: «Текущие фильтры» — это
-      // не «найди вид по фильтрам», а осознанный выбор, и он должен
-      // пережить перезагрузку, а не вернуться к прежнему виду.
-      selectedViewId = "";
-      persistSelection();
+    if (view) {
+      applySavedView(view);
+      return;
     }
+    // «Текущие фильтры» — фильтры без сохранённого вида. Возвращаем
+    // ручной набор, который был до выбора вида, а не оставляем фильтры вида.
+    selectedViewId = "";
+    setTaskFilters({ ...manualFilters });
+    setSearchQuery(manualQuery);
+    byId("search-input").value = searchQuery;
+    populateAssignees();
+    rememberManualSelection();
     populateSavedViews();
+    syncControls();
+    persistSelection();
+    onChange();
   });
   byId("task-filter-assignee").addEventListener("change", event =>
     updateFilters({ assigneeId: event.target.value }),
@@ -435,6 +478,7 @@ export function bindTaskFilters(render) {
     byId("search-input").value = "";
     selectedViewId = "";
     populateAssignees();
+    rememberManualSelection();
     populateSavedViews();
     syncControls();
     persistSelection();

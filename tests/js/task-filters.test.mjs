@@ -507,7 +507,7 @@ test("явные «Текущие фильтры» не превращаются
   assert.equal(document.getElementById("saved-view-delete").hidden, true);
 });
 
-test("явный отказ от сохранённого вида сохраняется после перезагрузки", () => {
+test("«Текущие фильтры» при выбранном виде сбрасывают фильтры вида и сохраняются после перезагрузки", () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     views: [
       {
@@ -547,13 +547,14 @@ test("явный отказ от сохранённого вида сохран�
     "",
     "явный выбор «Текущие фильтры» должен примениться сразу",
   );
+  assert.equal(store.taskFilters.assigneeId, "", "фильтры вида должны сброситься");
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
   assert.equal(
     saved.selection.viewId,
     "",
     "отказ от вида должен быть записан в localStorage",
   );
-  assert.equal(saved.selection.filters.assigneeId, "1");
+  assert.equal(saved.selection.filters.assigneeId, "");
 
   // Имитация перезагрузки: отказ не должен откатиться к прежнему виду.
   store.setTaskFilters({ ...EMPTY_FILTERS });
@@ -564,7 +565,89 @@ test("явный отказ от сохранённого вида сохран�
     "",
     "после перезагрузки должен остаться «Текущие фильтры»",
   );
+  assert.equal(store.taskFilters.assigneeId, "");
+});
+
+test("возврат к «Текущие фильтры» восстанавливает ручные фильтры и поиск", () => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    views: [
+      {
+        id: "view-a",
+        name: "Вид A",
+        filters: { ...EMPTY_FILTERS, assigneeId: "unassigned", priority: "high", due: "overdue" },
+        query: "вид а",
+      },
+      {
+        id: "view-b",
+        name: "Вид B",
+        filters: { ...EMPTY_FILTERS, assigneeId: "2", priority: "low", due: "today" },
+        query: "вид б",
+      },
+    ],
+    selection: {
+      viewId: "",
+      filters: { ...EMPTY_FILTERS, assigneeId: "1" },
+      query: "свои",
+    },
+  }));
+  store.setState({
+    board_id: BOARD_ID,
+    users: [{ id: 1, name: "Я" }, { id: 2, name: "Другой" }],
+    columns: [],
+  });
+  store.setTaskFilters({ ...EMPTY_FILTERS });
+  store.setSearchQuery("");
+  setupDom();
+  bindTaskFilters(() => {});
+
+  const select = document.getElementById("saved-view-select");
+  const viewA = [...select.options].find(item => item.textContent === "Вид A");
+  const viewB = [...select.options].find(item => item.textContent === "Вид B");
+  assert.equal(select.value, "");
   assert.equal(store.taskFilters.assigneeId, "1");
+  assert.equal(store.searchQuery, "свои");
+  assert.equal(document.getElementById("search-input").value, "свои");
+
+  select.value = viewA.value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(store.taskFilters.assigneeId, "unassigned");
+  assert.equal(store.taskFilters.priority, "high");
+  assert.equal(store.taskFilters.due, "overdue");
+  assert.equal(store.searchQuery, "вид а");
+
+  // Переход от одного вида к другому не затирает ручной набор.
+  select.value = viewB.value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(store.taskFilters.assigneeId, "2");
+  assert.equal(store.searchQuery, "вид б");
+  let saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  assert.equal(saved.selection.manualFilters.assigneeId, "1");
+  assert.equal(saved.selection.manualQuery, "свои");
+
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(select.value, "");
+  assert.equal(store.taskFilters.assigneeId, "1");
+  assert.equal(store.taskFilters.priority, "");
+  assert.equal(store.taskFilters.due, "");
+  assert.equal(store.searchQuery, "свои");
+  assert.equal(document.getElementById("search-input").value, "свои");
+  assert.equal(document.getElementById("saved-view-delete").hidden, true);
+  saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  assert.equal(saved.selection.viewId, "");
+  assert.equal(saved.selection.filters.assigneeId, "1");
+  assert.equal(saved.selection.manualFilters.assigneeId, "1");
+  assert.equal(saved.selection.manualQuery, "свои");
+
+  // После перезагрузки ручной набор остаётся на месте.
+  store.setTaskFilters({ ...EMPTY_FILTERS });
+  store.setSearchQuery("");
+  bindTaskFilters(() => {});
+  const reloaded = document.getElementById("saved-view-select");
+  assert.equal(reloaded.value, "");
+  assert.equal(store.taskFilters.assigneeId, "1");
+  assert.equal(store.searchQuery, "свои");
+  assert.equal(document.getElementById("search-input").value, "свои");
 });
 
 test("переключение доски не переносит её вид на другую, а возвращение — восстанавливает", () => {
