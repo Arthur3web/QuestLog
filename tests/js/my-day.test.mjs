@@ -227,8 +227,46 @@ test("счётчик на кнопке считает просроченные �
   assert.equal(badge.textContent, "2");
   assert.equal(button.getAttribute("aria-label"), "Мои сроки: 2 требуют внимания");
 
+  tasks = Array.from({ length: 21 }, (_, index) =>
+    task({ id: index + 10, due_date: dateKey(-1) })
+  );
+  await refreshMyDayIndicator();
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, "21");
+  assert.equal(button.getAttribute("aria-label"), "Мои сроки: 21 требует внимания");
+
   tasks = [task({ id: 3, due_date: dateKey(3) })];
   await refreshMyDayIndicator();
   assert.equal(badge.hidden, true);
   assert.equal(button.getAttribute("aria-label"), "Мои сроки");
+});
+
+test("устаревший ответ счётчика не перезаписывает новый", async () => {
+  document.body.innerHTML = `
+    <button id="my-day-toggle-btn" aria-label="Мои сроки">
+      Мои сроки<span id="my-day-badge" hidden></span>
+    </button>
+  `;
+  const pending = [];
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    pending.push({ url, resolve });
+  });
+  const reply = (index, tasks) => pending[index].resolve({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    text: async () => JSON.stringify({ tasks }),
+  });
+
+  const first = refreshMyDayIndicator();
+  const second = refreshMyDayIndicator();
+  assert.equal(pending.length, 2);
+  reply(1, []);
+  await second;
+  reply(0, [task({ due_date: dateKey(-1) })]);
+  await first;
+
+  const badge = document.getElementById("my-day-badge");
+  assert.equal(badge.hidden, true);
+  assert.equal(document.getElementById("my-day-toggle-btn").getAttribute("aria-label"), "Мои сроки");
 });

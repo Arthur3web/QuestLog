@@ -28,6 +28,7 @@ const SECTIONS = [
 let myDayOpen = false;
 let returnFocus = null;
 let requestId = 0;
+let indicatorRequestId = 0;
 
 function close() {
   if (!myDayOpen) return;
@@ -92,6 +93,13 @@ async function fetchTasks() {
   return data.tasks;
 }
 
+function attentionLabel(count) {
+  const lastTwo = count % 100;
+  const last = count % 10;
+  const verb = last === 1 && lastTwo !== 11 ? "требует" : "требуют";
+  return `${count} ${verb} внимания`;
+}
+
 function updateIndicator(tasks) {
   const badge = byId("my-day-badge");
   const button = byId("my-day-toggle-btn");
@@ -100,17 +108,19 @@ function updateIndicator(tasks) {
     const section = sectionFor(task.due_date);
     return section === "overdue" || section === "today";
   }).length;
-  badge.textContent = count > 99 ? "99+" : String(count);
+  badge.textContent = String(count);
   badge.hidden = count === 0;
-  const attention = count === 1 ? "1 требует внимания" : `${count} требуют внимания`;
-  const label = count ? `Мои сроки: ${attention}` : "Мои сроки";
+  const label = count ? `Мои сроки: ${attentionLabel(count)}` : "Мои сроки";
   button.title = label;
   button.setAttribute("aria-label", label);
 }
 
 export async function refreshMyDayIndicator() {
+  const currentRequest = ++indicatorRequestId;
   try {
-    updateIndicator(await fetchTasks());
+    const tasks = await fetchTasks();
+    if (currentRequest !== indicatorRequestId) return;
+    updateIndicator(tasks);
   } catch (error) {
     // Индикатор не должен мешать работе, если /api/my-day недоступен.
   }
@@ -281,6 +291,7 @@ async function load() {
     const tasks = await fetchTasks();
     if (!myDayOpen || currentRequest !== requestId) return;
     renderMyDay(tasks);
+    indicatorRequestId += 1;
     updateIndicator(tasks);
     setStatus("");
   } catch (error) {
