@@ -2,7 +2,8 @@ name: Релиз
 
 # Тег — это команда «выпустить версию». Дальше всё делает эта сборка:
 # проверяет, что номер в теге совпадает с VERSION, гоняет тесты, собирает
-# .exe, считает хеш и публикует релиз с файлом.
+# персональный и корпоративный .exe, выгружает оба в артефакты, считает
+# хеши и публикует релиз с обоими файлами.
 on:
   push:
     tags: ["v*"]
@@ -48,16 +49,36 @@ jobs:
         shell: pwsh
         run: python scripts/check_release_tag.py $env:TAG
 
-      - name: Собрать .exe
-        run: python build_exe.py
+      - name: Собрать персональный .exe
+        run: python build_exe.py --edition personal
+
+      - name: Собрать корпоративный .exe
+        run: python build_exe.py --edition corporate
 
       # Номер версии читается из файла внутри .exe, а статика запечена при
       # сборке. Без этой проверки можно выпустить релиз, который показывает
       # пустую версию в подвале и которого приложение не увидит. Архив
       # читается напрямую: разбор вывода PyInstaller в PowerShell однажды
       # уже сломал проверку целиком.
-      - name: Проверить содержимое сборки
-        run: python scripts/verify_build.py
+      - name: Проверить персональную сборку
+        run: python scripts/verify_build.py --edition personal
+
+      - name: Проверить корпоративную сборку
+        run: python scripts/verify_build.py --edition corporate
+
+      - name: Выгрузить персональный .exe в артефакты
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuestLog-personal
+          path: dist/QuestLog.exe
+          if-no-files-found: error
+
+      - name: Выгрузить корпоративный .exe в артефакты
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuestLog-corporate
+          path: dist/QuestLog-Corporate.exe
+          if-no-files-found: error
 
       - name: Собрать текст релиза
         run: python scripts/release_notes.py --out release-notes.md
@@ -75,9 +96,9 @@ jobs:
           if (gh release view $tag 2>$null) {
             Write-Host "Релиз $tag уже есть — обновляем описание и файл"
             gh release edit $tag --notes-file release-notes.md
-            gh release upload $tag dist\QuestLog.exe --clobber
+            gh release upload $tag dist\QuestLog.exe dist\QuestLog-Corporate.exe --clobber
           } else {
-            gh release create $tag dist\QuestLog.exe --title "QuestLog $tag" --notes-file release-notes.md --generate-notes --verify-tag
+            gh release create $tag dist\QuestLog.exe dist\QuestLog-Corporate.exe --title "QuestLog $tag" --notes-file release-notes.md --generate-notes --verify-tag
           }
 
       # /releases/latest — это то, что спрашивает приложение. Пока релиз

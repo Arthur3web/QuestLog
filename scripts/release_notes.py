@@ -3,15 +3,17 @@
 Текст релиза для GitHub Releases.
 
 Зачем отдельный скрипт: в заметках к релизу нужны вещи, которые руками
-легко забыть — номер версии из одного источника, прямая ссылка на файл,
-контрольная сумма собранного .exe и предупреждение про неподписанный файл.
-Собирать это вручную каждый раз — верный способ выпустить релиз без хеша.
+легко забыть — номер версии из одного источника, прямые ссылки на оба
+файла, контрольные суммы собранных .exe и предупреждение про неподписанные
+файлы. Собирать это вручную каждый раз — верный способ выпустить релиз без
+хеша.
 
 Запуск:
     python scripts/release_notes.py                       # в stdout
     python scripts/release_notes.py --out notes.md        # в файл
     python scripts/release_notes.py --version 1.0.1       # другой номер
     python scripts/release_notes.py --exe dist/QuestLog.exe
+    python scripts/release_notes.py --exe-corporate dist/QuestLog-Corporate.exe
 
 Текст можно править руками: если файл .github/notes/<версия>.md есть, он
 подставляется в раздел «Что нового», иначе берётся список последних
@@ -31,9 +33,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from console_out import use_utf8  # noqa: E402  — соседний модуль
 
 # Тот же репозиторий, что и в UPDATE_REPO сервера: ссылка в тексте релиза
-# должна ве туда же, куда приложение ходит за обновлениями.
+# должна вести туда же, куда приложение ходит за обновлениями.
 DEFAULT_REPO = "Arthur3web/QuestLog"
 EXE_NAME = "QuestLog.exe"
+CORPORATE_EXE_NAME = "QuestLog-Corporate.exe"
 
 
 def fail(message):
@@ -64,51 +67,74 @@ def highlights(version, count):
     try:
         out = subprocess.run(
             ["git", "log", f"-{count}", "--pretty=format:- %s"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", check=True,
         ).stdout.strip()
     except Exception:
         return ""
     return f"### Что нового\n\n{out}" if out else ""
 
 
-def build_text(version, exe, repo, count):
+def build_text(version, exe, repo, count, corporate_exe=None):
     tag = f"v{version}"
-    url = f"https://github.com/{repo}/releases/download/{tag}/{EXE_NAME}"
+    files = [
+        (
+            "Персональная версия",
+            EXE_NAME,
+            "один пользователь, окно приложения и трей; данные в `~/.questlog`.",
+            exe,
+        ),
+        (
+            "Корпоративная версия",
+            CORPORATE_EXE_NAME,
+            "отдельный локальный сервер с учётными записями и ролями; "
+            "данные в `~/.questlog-corporate`.",
+            corporate_exe or str(ROOT / "dist" / CORPORATE_EXE_NAME),
+        ),
+    ]
     lines = [
         f"## QuestLog {version}",
         "",
         "Настольная доска задач, которая работает на вашем компьютере: без "
-        "аккаунтов, без облака и без интернета. Данные лежат в папке "
-        "`~/.questlog`, поэтому переносить программу можно свободно.",
+        "облака. Данные лежат в папке `~/.questlog`, поэтому переносить "
+        "программу можно свободно.",
         "",
         "### Скачать (Windows)",
         "",
-        f"**[{EXE_NAME}]({url})** — распаковывать не нужно, достаточно "
-        "двойного клика. Файл переносимый: старый можно удалить, новый "
-        "положить в любую папку, данные от этого не пострадают.",
+    ]
+    for title, name, note, _ in files:
+        url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+        lines += [f"**{title} — [{name}]({url})** — {note}", ""]
+    lines += [
+        "Оба файла переносимые: распаковывать не нужно, достаточно двойного "
+        "клика. Старый файл можно удалить, новый положить в любую папку — "
+        "данные от этого не пострадают.",
         "",
-        "### Контрольная сумма",
+        "### Контрольные суммы",
         "",
     ]
-    if exe and Path(exe).exists():
-        size_mb = os.path.getsize(exe) / 1024 / 1024
-        lines += [
-            f"Размер: {size_mb:.1f} МБ",
-            "",
-            "```",
-            f"SHA-256: {sha256(exe)}",
-            "```",
-        ]
-    else:
-        lines.append("_(хеш добавляется при сборке)_")
+    for _, name, _, path in files:
+        lines += [f"**{name}**", ""]
+        file_path = Path(path) if path else None
+        if file_path and file_path.exists():
+            size_mb = file_path.stat().st_size / 1024 / 1024
+            lines += [
+                f"Размер: {size_mb:.1f} МБ",
+                "",
+                "```",
+                f"SHA-256: {sha256(file_path)}",
+                "```",
+            ]
+        else:
+            lines.append("_(хеш добавляется при сборке)_")
+        lines.append("")
     lines += [
-        "",
-        "### Про неподписанный файл",
+        "### Про неподписанные файлы",
         "",
         "Windows при первом запуске может показать «Windows защитила ваш "
         "компьютер». Это реакция на файл без цифровой подписи, а не на "
         "ошибку сборки: «Подробнее» → «Выполнить в любом случае». Убедиться, "
-        "что файл не подменён, можно по хешу выше — сверьте его командой "
+        "что файл не подменён, можно по хешам выше — сверьте их командой "
         "`Get-FileHash`.",
         "",
     ]
@@ -130,7 +156,9 @@ def main():
     ap = argparse.ArgumentParser(description="Текст релиза QuestLog")
     ap.add_argument("--version", default="", help="номер версии (по умолчанию из VERSION)")
     ap.add_argument("--exe", default=str(ROOT / "dist" / EXE_NAME),
-                    help="собранный файл: из него берутся размер и хеш")
+                    help="собранный персональный файл: из него берутся размер и хеш")
+    ap.add_argument("--exe-corporate", default=str(ROOT / "dist" / CORPORATE_EXE_NAME),
+                    help="собранный корпоративный файл: из него берутся размер и хеш")
     ap.add_argument("--repo", default=os.environ.get("QUESTLOG_UPDATE_REPO") or DEFAULT_REPO)
     ap.add_argument("--commits", type=int, default=20,
                     help="сколько коммитов показывать, если нет заготовки")
@@ -139,7 +167,7 @@ def main():
     use_utf8()
 
     version = (args.version or read_version()).lstrip("vV")
-    text = build_text(version, args.exe, args.repo, args.commits)
+    text = build_text(version, args.exe, args.repo, args.commits, args.exe_corporate)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8", newline="\n")
         print(f"release_notes: записано в {args.out}")

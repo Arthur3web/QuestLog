@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Выпуск версии по одному запуску: поднять номер, собрать .exe, посчитать
-хеш, поставить тег и опубликовать релиз на GitHub.
+Выпуск версии по одному запуску: поднять номер, собрать оба .exe,
+посчитать хеши, поставить тег и опубликовать релиз на GitHub.
 
 Зачем один скрипт: выпуск — это семь шагов, и забыть любой из них можно
 одинаково хорошо. Особенно тихо забывается хеш (его потом нечем проверить)
@@ -37,13 +37,17 @@ ROOT = Path(__file__).resolve().parent
 VERSION_FILE = ROOT / "VERSION"
 NOTES_FILE = ROOT / "release-notes.md"
 EXE = ROOT / "dist" / "QuestLog.exe"
+CORPORATE_EXE = ROOT / "dist" / "QuestLog-Corporate.exe"
+EXES = (
+    ("personal", EXE),
+    ("corporate", CORPORATE_EXE),
+)
 API = "https://api.github.com"
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from console_out import use_utf8  # noqa: E402  — соседний модуль, путь выше
 
 DEFAULT_REPO = "Arthur3web/QuestLog"
-EXE_NAME = "QuestLog.exe"
 
 
 def fail(message):
@@ -108,8 +112,12 @@ def sha256(path):
 
 
 def verify_version_inside_exe(version):
-    """Номер читается из файла внутри .exe: если файла нет, подвал пуст."""
-    run([sys.executable, "scripts/verify_build.py", "--version", version])
+    """Номер читается из файлов внутри обоих .exe: если файла нет, подвал пуст."""
+    for edition, _ in EXES:
+        run([
+            sys.executable, "scripts/verify_build.py",
+            "--edition", edition, "--version", version,
+        ])
 
 
 def github_request(token, method, url, payload=None, data=None, content_type=None):
@@ -133,8 +141,8 @@ def github_request(token, method, url, payload=None, data=None, content_type=Non
     return json.loads(raw) if raw else {}
 
 
-def publish(token, repo, tag, notes, exe):
-    """Создать релиз и приложить .exe. GitHub API, без gh и без внешних пакетов."""
+def publish(token, repo, tag, notes, exes):
+    """Создать релиз и приложить оба .exe. GitHub API, без gh и без внешних пакетов."""
     try:
         release = github_request(
             token, "POST", f"{API}/repos/{repo}/releases",
@@ -151,18 +159,18 @@ def publish(token, repo, tag, notes, exe):
         fail(f"релиз не создан: HTTP {exc.code} {detail}")
 
     say(f"релиз создан: {release.get('html_url', tag)}")
-    if not exe.exists():
-        say("файл не найден, релиз останется без приложения")
-        return release["html_url"]
-
     upload_url = release["upload_url"].split("{")[0]
-    say(f"загружаю {exe.name} ({exe.stat().st_size / 1024 / 1024:.1f} МБ)")
-    with open(exe, "rb") as fh:
-        github_request(
-            token, "POST", f"{upload_url}?name={EXE_NAME}",
-            data=fh.read(), content_type="application/octet-stream",
-        )
-    say("файл приложён")
+    for exe in exes:
+        if not exe.exists():
+            say(f"файл {exe.name} не найден, релиз останется без него")
+            continue
+        say(f"загружаю {exe.name} ({exe.stat().st_size / 1024 / 1024:.1f} МБ)")
+        with open(exe, "rb") as fh:
+            github_request(
+                token, "POST", f"{upload_url}?name={exe.name}",
+                data=fh.read(), content_type="application/octet-stream",
+            )
+        say(f"{exe.name} приложен")
     return release["html_url"]
 
 
@@ -186,13 +194,18 @@ def main():
         fail("укажите версию (python release.py 1.0.1) или --bump patch")
 
     tag = f"v{version}"
-    digest = sha256(EXE) if EXE.exists() else "—"
+    digests = {
+        exe: sha256(exe) if exe.exists() else "—"
+        for _, exe in EXES
+    }
 
     say(f"версия {current} -> {version} ({tag})")
     if args.dry_run:
-        say("план: записать VERSION → тесты → сборка → текст релиза → "
-            "коммит → тег → push → релиз")
-        say(f"хеш текущего dist/{EXE_NAME}: {digest}")
+        say("план: записать VERSION → тесты → сборка Personal и Corporate → "
+            "проверка обеих сборок → текст релиза с SHA-256 → коммит → "
+            "тег → push → релиз")
+        for _, exe in EXES:
+            say(f"хеш текущего dist/{exe.name}: {digests[exe]}")
         return
 
     check_clean()
@@ -208,19 +221,21 @@ def main():
         run([sys.executable, "-m", "pytest", "-q"])
         run([sys.executable, "check_js.py"])
 
-    # 3. Сборка и проверка того, что получилось.
-    run([sys.executable, "build_exe.py"])
+    # 3. Сборка обеих редакций и проверка того, что получилось.
+    for edition, _ in EXES:
+        run([sys.executable, "build_exe.py", "--edition", edition])
     verify_version_inside_exe(version)
 
-    # 4. Текст релиза с хешем получившегося файла.
+    # 4. Текст релиза с хешами получившихся файлов.
     run([sys.executable, "scripts/release_notes.py", "--out", str(NOTES_FILE)])
-    say(f"SHA-256: {sha256(EXE)}")
+    for _, exe in EXES:
+        say(f"SHA-256 {exe.name}: {sha256(exe) if exe.exists() else '—'}")
 
     # 5. Коммит с номером версии: тег должен указывать на код, где
     #    версия уже поднята, иначе исходники релиза не соберутся в то же
     #    приложение, которое человек скачает.
     run(["git", "add", "VERSION"])
-    run(["git", "commit", "-m", f"build: версия {version}"])
+    run(["git", "commit", "-m", f"Обновить версию до {version}"])
     run(["git", "push", "origin", "HEAD"])
     say("ветка отправлена")
 
@@ -241,7 +256,7 @@ def main():
         return
 
     notes = NOTES_FILE.read_text(encoding="utf-8")
-    url = publish(token, args.repo, tag, notes, EXE)
+    url = publish(token, args.repo, tag, notes, [exe for _, exe in EXES])
     say(f"готово: {url}")
 
 

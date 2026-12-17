@@ -6,7 +6,7 @@
 
 Репозиторий публичный, значит первое, что делает человек, — открывает
 страницу и качает файл. Поэтому «красивая страница» и «правильно
-приложенный .exe» здесь важнее, чем строгость описаний.
+приложенные .exe» здесь важнее, чем строгость описаний.
 
 ---
 
@@ -23,17 +23,19 @@
 Discussions — по желанию, обычно не нужно.
 
 **README должен начинаться со скачивания.** Сделано: в начале есть раздел
-«Скачать» с прямой ссылкой на `releases/latest/download/QuestLog.exe`,
-а запуск из исходников идёт следом в разделе «Установка и запуск».
-Ссылка ведёт на последний релиз, поэтому номер версии в README
-обновлять не нужно.
+«Скачать» с прямыми ссылками на `releases/latest/download/QuestLog.exe` и
+`releases/latest/download/QuestLog-Corporate.exe`, а запуск из исходников
+идёт следом в разделе «Установка и запуск». Ссылки ведут на последний
+релиз, поэтому номер версии в README обновлять не нужно.
 
 **Сборка релиза автоматическая.** `.github/workflows/release.yml` по
-тегу `v*` гоняет тесты, собирает `.exe` на `windows-latest`, считает
-SHA-256 и публикует релиз с файлом и текстом. Правило применяет
-`python release.py 1.0.1` — скрипт сам поднимает `VERSION`, собирает,
-считает хеш, ставит тег и создаёт релиз через GitHub API; без токена он
-дотолкнёт тег, и релиз опубликует CI.
+тегу `v*` гоняет тесты, собирает обе редакции (`QuestLog.exe` и
+`QuestLog-Corporate.exe`) на `windows-latest`, выгружает оба файла в
+Actions Artifacts (`QuestLog-personal`, `QuestLog-corporate`), считает
+SHA-256 и публикует релиз с обоими файлами и текстом. Правило применяет
+`python release.py 1.0.1` — скрипт сам поднимает `VERSION`, собирает обе
+редакции, считает хеши, ставит тег и создаёт релиз через GitHub API; без
+токена он дотолкнёт тег, и релиз опубликует CI.
 
 **Защита ветки.** `python scripts/setup_ruleset.py` с токеном
 администратора ставит ruleset: force push в `master` запрещён, слияние
@@ -85,15 +87,18 @@ git, а не из недописанного кода. Всё остальное
 
 ### 2.3. Сборка
 
-6. `.venv/Scripts/python.exe build_exe.py` → `dist/QuestLog.exe`.
-7. Посчитать хеш и сохранить его в текст релиза:
+6. `.venv/Scripts/python.exe build_exe.py --edition personal` →
+   `dist/QuestLog.exe`, затем `.venv/Scripts/python.exe build_exe.py
+   --edition corporate` → `dist/QuestLog-Corporate.exe`.
+7. Посчитать хеши обоих файлов и сохранить их в текст релиза:
 
    ```
    powershell -c "Get-FileHash dist\QuestLog.exe -Algorithm SHA256"
+   powershell -c "Get-FileHash dist\QuestLog-Corporate.exe -Algorithm SHA256"
    ```
 
-   Файл не подписан, Windows SmartScreen ругается на любой новый
-   незнакомый `.exe`. Хеш в описании релиза — единственное, чем
+   Файлы не подписаны, Windows SmartScreen ругается на любой новый
+   незнакомый `.exe`. Хеши в описании релиза — единственное, чем
    человек может проверить, что скачал именно то, что выложили.
 
 ### 2.4. Проверка собранного файла
@@ -101,8 +106,10 @@ git, а не из недописанного кода. Всё остальное
 Собранная программа — это отдельно проверяемая вещь: статика внутри
 `.exe` запечена на момент сборки и после правок интерфейса не меняется.
 
-8. Запустить `dist/QuestLog.exe` с отдельной папкой профиля, чтобы не
-   задеть рабочие данные:
+8. Проверить обе сборки: `.venv/Scripts/python.exe scripts/verify_build.py
+   --edition personal` и `--edition corporate`. Затем запустить
+   `dist/QuestLog.exe` с отдельной папкой профиля, чтобы не задеть
+   рабочие данные:
 
    ```
    USERPROFILE="C:\\Temp\\ql-check" dist/QuestLog.exe --hidden
@@ -123,14 +130,16 @@ git, а не из недописанного кода. Всё остальное
     применять его не стоит.
 12. Создать релиз: Releases → Draft a new release → выбрать или создать
     тег `v1.0.1` на текущем `master` → заголовок `QuestLog 1.0.1` →
-    описание: что изменилось, прямая ссылка на `QuestLog.exe`, хеш
-    SHA-256, предупреждение про SmartScreen.
+    описание: что изменилось, прямые ссылки на `QuestLog.exe` и
+    `QuestLog-Corporate.exe`, хеши SHA-256 обоих файлов, предупреждение
+    про SmartScreen.
 13. **Опубликовать релиз.** Пока он в черновиках, приложение его не
     увидит: `/api/update` спрашивает `/releases/latest`, а туда попадают
     только опубликованные релизы без пометки pre-release.
-14. Приложить `dist/QuestLog.exe` к релизу как asset. В git его класть
-    не надо: 22 МБ двоичника в истории не удаляются без переписывания
-    всей истории, а пользы не несут.
+14. Приложить `dist/QuestLog.exe` и `dist/QuestLog-Corporate.exe` к
+    релизу как assets. Workflow «Релиз» делает это сам и дополнительно
+    выгружает оба файла в Actions Artifacts. В git двоичники класть не
+    надо: они раздувают историю, а пользы не несут.
 
 ### 2.6. Проверка, что обновление видно
 
@@ -169,28 +178,30 @@ git, а не из недописанного кода. Всё остальное
 python release.py 1.0.1
 ```
 
-За этим внутри: `VERSION` → тесты и `check_js.py` → `build_exe.py` →
-проверка, что `VERSION` попал внутрь сборки → текст релиза с SHA-256 →
-коммит и push → тег `v1.0.1` и его push → релиз на GitHub с файлом.
+За этим внутри: `VERSION` → тесты и `check_js.py` → `build_exe.py`
+(Personal и Corporate) → проверка, что `VERSION` попал внутрь обеих
+сборок → текст релиза с двумя SHA-256 → коммит и push → тег `v1.0.1` и
+его push → релиз на GitHub с обоими файлами.
 
 Вручную, если CI недоступен:
 
 ```
-VERSION=1.0.1 → pytest → check_js.py → build_exe.py → Get-FileHash →
-проверить /api/health у собранного .exe → commit → push origin master →
-tag v1.0.1 → push origin v1.0.1 → дождаться workflow «Релиз» →
-проверить /api/update
+VERSION=1.0.1 → pytest → check_js.py → build_exe.py --edition personal →
+build_exe.py --edition corporate → Get-FileHash обоих → verify_build.py
+--edition personal/corporate → проверить /api/health у собранного .exe →
+commit → push origin master → tag v1.0.1 → push origin v1.0.1 →
+дождаться workflow «Релиз» → проверить /api/update
 ```
 
 ## 5. Вспомогательные скрипты
 
 | Скрипт | Что делает |
 |---|---|
-| `release.py` | весь выпуск по одному запуску; без токена доводит до тега, дальше релиз публикует CI |
-| `scripts/release_notes.py` | текст релиза: версия, ссылка на файл, размер, SHA-256 |
-| `scripts/verify_build.py` | читает готовый `.exe` как архив: версия внутри совпадает с `VERSION`, статика свежая |
+| `release.py` | весь выпуск по одному запуску для обеих редакций; без токена доводит до тега, дальше релиз публикует CI |
+| `scripts/release_notes.py` | текст релиза: версия, ссылки на оба файла, их размеры и SHA-256 |
+| `scripts/verify_build.py` | читает готовый `.exe` как архив: версия внутри совпадает с `VERSION`, статика свежая; редакция задаётся `--edition` |
 | `scripts/check_release_tag.py` | падает, если тег и `VERSION` расходятся |
 | `scripts/console_out.py` | UTF-8 в вывод скриптов, иначе русский текст роняет их на Windows |
 | `scripts/setup_ruleset.py` | запрет force push в `master` + обязательные проверки |
-| `build_exe.py` | сама сборка `.exe` |
+| `build_exe.py` | сборка `.exe` выбранной редакции (`--edition personal` или `corporate`) |
 | `check_js.py` | синтаксис всех JS-модулей |
