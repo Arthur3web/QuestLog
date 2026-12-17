@@ -66,13 +66,21 @@ def highlights(version, count):
         return draft.read_text(encoding="utf-8").strip()
     try:
         out = subprocess.run(
-            ["git", "log", f"-{count}", "--pretty=format:- %s"],
+            ["git", "log", f"-{count}", "--pretty=format:%s"],
             cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
             errors="replace", check=True,
-        ).stdout.strip()
+        ).stdout.splitlines()
     except Exception:
         return ""
-    return f"### Что нового\n\n{out}" if out else ""
+    subjects = [
+        subject for subject in out
+        if subject.strip() and not subject.startswith("Release v")
+        and not subject.startswith("Обновить версию до ")
+    ]
+    if not subjects:
+        return ""
+    bullets = "\n".join(f"- {subject}" for subject in subjects)
+    return f"### Что нового\n\n{bullets}"
 
 
 def build_text(version, exe, repo, count, corporate_exe=None):

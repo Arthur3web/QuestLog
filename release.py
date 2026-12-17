@@ -12,6 +12,7 @@
     python release.py 1.0.1            # выпустить указанную версию
     python release.py --bump patch     # 1.0.0 -> 1.0.1
     python release.py --bump minor     # 1.0.1 -> 1.1.0
+    python release.py --summary "кратко о релизе"  # заголовок коммита Release
     python release.py --dry-run        # показать план и ничего не сделать
 
 Токен не обязателен: без него скрипт дотолкнёт тег, а релиз соберёт и
@@ -111,6 +112,55 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def previous_tag(tag):
+    result = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0", "--exclude", tag],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def notes_draft(version):
+    draft = ROOT / ".github" / "notes" / f"{version}.md"
+    return draft.read_text(encoding="utf-8").strip() if draft.exists() else ""
+
+
+def draft_summary(text):
+    for line in text.splitlines():
+        line = re.sub(r"^[#\-*\s]+", "", line).strip()
+        if line:
+            return re.split(r"(?<=[.!?])\s+", line, maxsplit=1)[0][:80].strip()
+    return ""
+
+
+def release_commit_message(version, tag, summary):
+    """Заголовок Release vX.Y.Z: суть релиза и список изменений."""
+    draft = notes_draft(version)
+    summary = summary.strip() or draft_summary(draft)
+    changes = draft
+    if not changes:
+        prev = previous_tag(tag)
+        if prev:
+            result = subprocess.run(
+                ["git", "log", "--reverse", "--pretty=format:%s", f"{prev}..HEAD"],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", check=True,
+            )
+            subjects = [
+                subject.strip() for subject in result.stdout.splitlines()
+                if subject.strip() and not subject.startswith("Release v")
+                and not subject.startswith("Обновить версию до ")
+            ]
+            changes = "\n".join(f"- {subject}" for subject in subjects)
+    if not summary:
+        summary = "обновления и исправления"
+    message = f"Release v{version}: {summary}"
+    if changes:
+        message += "\n\n" + changes
+    return message
+
+
 def verify_version_inside_exe(version):
     """Номер читается из файлов внутри обоих .exe: если файла нет, подвал пуст."""
     for edition, _ in EXES:
@@ -182,6 +232,8 @@ def main():
     ap.add_argument("--repo", default=os.environ.get("QUESTLOG_UPDATE_REPO") or DEFAULT_REPO)
     ap.add_argument("--dry-run", action="store_true", help="показать план и выйти")
     ap.add_argument("--skip-tests", action="store_true", help="не гонять тесты и check_js")
+    ap.add_argument("--summary", default="",
+                    help="краткое описание релиза в заголовке коммита")
     args = ap.parse_args()
     use_utf8()
 
@@ -233,9 +285,11 @@ def main():
 
     # 5. Коммит с номером версии: тег должен указывать на код, где
     #    версия уже поднята, иначе исходники релиза не соберутся в то же
-    #    приложение, которое человек скачает.
+    #    приложение, которое человек скачает. Заголовок коммита —
+    #    Release vX.Y.Z: суть релиза, ниже — список изменений.
+    commit_message = release_commit_message(version, tag, args.summary)
     run(["git", "add", "VERSION"])
-    run(["git", "commit", "-m", f"Обновить версию до {version}"])
+    run(["git", "commit", "-m", commit_message])
     run(["git", "push", "origin", "HEAD"])
     say("ветка отправлена")
 
